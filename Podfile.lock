@@ -1,0 +1,36 @@
+PODS:
+  - Adjust/AdjustWebBridge (5.7.0):
+    - AdjustSignature (= 3.67.0)
+  - AdjustSignature (3.67.0)
+  - Alamofire (5.12.2)
+  - KeychainAccess (4.2.2)
+  - Kingfisher (8.14.0)
+  - lottie-ios (4.6.1)
+
+DEPENDENCIES:
+  - Adjust/AdjustWebBridge (~> 5.7.0)
+  - Alamofire (~> 5.11)
+  - KeychainAccess
+  - Kingfisher (~> 8.0)
+  - lottie-ios (~> 4.5)
+
+SPEC REPOS:
+  trunk:
+    - Adjust
+    - AdjustSignature
+    - Alamofire
+    - KeychainAccess
+    - Kingfisher
+    - lottie-ios
+
+SPEC CHECKSUMS:
+  Adjust: 3fbf26d0880cb25d15653d68278c0c8771718458
+  AdjustSignature: 9498705a4ac67b719e31828be4d74fbb8656950c
+  Alamofire: c5f37d8f438dc1d7fd3ff767f2f80fd01ca381d7
+  KeychainAccess: c0c4f7f38f6fc7bbe58f5702e25f7bd2f65abf51
+  Kingfisher: 0bc3e46cbca95dcfb48dedfe8607bdd76ae216d9
+  lottie-ios: 6467ca7035120c5b0e0acee58bb679cf15875686
+
+PODFILE CHECKSUM: d512a6181b905bfcd65a345bfda22138e3a131a5
+
+COCOAPODS: 1.17.0

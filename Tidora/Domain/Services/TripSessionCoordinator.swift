@@ -1,0 +1,285 @@
+import Foundation
+
+enum TripSessionError: LocalizedError {
+    case noActiveTrip
+    case tripAlreadyActive
+    case invalidState(String)
+
+    var errorDescription: String? {
+        switch self {
+        case .noActiveTrip:
+            return "No active trip"
+        case .tripAlreadyActive:
+            return "A trip is already in progress"
+        case .invalidState(let message):
+            return message
+        }
+    }
+}
+
+struct StartTripInput {
+    var spot: SpotRef?
+    var methodName: String
+    var lure: LureRef
+    var baitNote: String? = nil
+    var startedAt: Date = Date()
+}
+
+struct LogCatchInput {
+    var speciesName: String
+    var isUnknownSpecies: Bool
+    var lengthCm: Double?
+    var photoAssetName: String?
+    var caughtAt: Date
+}
+
+final class TripSessionCoordinator {
+    private let tripStore: TripSessionPort
+    private let catalog: FishingCatalogPort
+
+    init(tripStore: TripSessionPort, catalog: FishingCatalogPort) {
+        self.tripStore = tripStore
+        self.catalog = catalog
+    }
+
+    func currentTrip() throws -> TripSession? {
+        try tripStore.loadActiveTrip()
+    }
+
+    func completedTrips() throws -> [TripSession] {
+        try tripStore.loadCompletedTrips().sorted { $0.startedAt > $1.startedAt }
+    }
+
+    func startTrip(_ input: StartTripInput) throws -> TripSession {
+        if let existing = try tripStore.loadActiveTrip(), existing.isLive {
+            throw TripSessionError.tripAlreadyActive
+        }
+
+        let segment = LureSegment(
+            id: UUID().uuidString,
+            lure: input.lure,
+            startedAt: input.startedAt,
+            endedAt: nil,
+            note: input.baitNote
+        )
+
+        let trip = TripSession(
+            id: UUID().uuidString,
+            status: .active,
+            spot: input.spot,
+            methodName: input.methodName,
+            startedAt: input.startedAt,
+            endedAt: nil,
+            segments: [segment],
+            pauses: [],
+            catches: [],
+            weatherNote: nil,
+            tideNote: nil,
+            notes: nil,
+            isPastTripEntry: false,
+            hasUnknownLureTiming: false
+        )
+
+        catalog.saveLastMethodName(input.methodName)
+        if !input.lure.isUnrecorded {
+            try catalog.rememberLureUsage(
+                LureRecord(
+                    id: input.lure.id,
+                    name: input.lure.name,
+                    lastUsedAt: input.startedAt,
+                    categoryID: input.lure.categoryID
+                )
+            )
+        }
+        if let spot = input.spot, spot.id != SpotRef.unspecified.id {
+            var record = FishingSpotRecord(
+                id: spot.id,
+                name: spot.name,
+                waterType: "Unknown",
+                region: "Unspecified",
+                note: nil,
+                lastVisitedAt: input.startedAt
+            )
+            if let existing = try catalog.loadSpots().first(where: { $0.id == spot.id }) {
+                record = existing
+                record.lastVisitedAt = input.startedAt
+            }
+            try catalog.saveSpot(record)
+        }
+
+        try tripStore.saveActiveTrip(trip)
+        return trip
+    }
+
+    func switchLure(to lure: LureRef, note: String? = nil, at date: Date = Date()) throws -> TripSession {
+        var trip = try requireActiveTrip()
+        guard trip.status == .active || trip.status == .paused else {
+            throw TripSessionError.invalidState("Trip is not live")
+        }
+
+        if let index = trip.segments.lastIndex(where: { $0.endedAt == nil }) {
+            trip.segments[index].endedAt = date
+        }
+
+        trip.segments.append(
+            LureSegment(
+                id: UUID().uuidString,
+                lure: lure,
+                startedAt: date,
+                endedAt: nil,
+                note: note
+            )
+        )
+
+        if !lure.isUnrecorded {
+            try catalog.rememberLureUsage(
+                LureRecord(
+                    id: lure.id,
+                    name: lure.name,
+                    lastUsedAt: date,
+                    categoryID: lure.categoryID
+                )
+            )
+        }
+
+        try tripStore.saveActiveTrip(trip)
+        return trip
+    }
+
+    func logCatch(_ input: LogCatchInput) throws -> TripSession {
+        var trip = try requireActiveTrip()
+
+        guard let segmentID = TripTimelineCalculator.segmentID(for: input.caughtAt, in: trip)
+            ?? trip.currentSegment?.id
+        else {
+            throw TripSessionError.invalidState("No lure segment available for this catch")
+        }
+
+        let entry = CatchEntry(
+            id: UUID().uuidString,
+            speciesName: input.speciesName,
+            isUnknownSpecies: input.isUnknownSpecies,
+            lengthCm: input.lengthCm,
+            photoAssetName: input.photoAssetName,
+            caughtAt: input.caughtAt,
+            lureSegmentID: segmentID
+        )
+        trip.catches.append(entry)
+        trip.catches.sort { $0.caughtAt < $1.caughtAt }
+
+        try tripStore.saveActiveTrip(trip)
+        return trip
+    }
+
+    func undoCatch(id: String) throws -> TripSession {
+        var trip = try requireActiveTrip()
+        guard trip.catches.contains(where: { $0.id == id }) else {
+            throw TripSessionError.invalidState("No catch to undo")
+        }
+        trip.catches.removeAll { $0.id == id }
+        try tripStore.saveActiveTrip(trip)
+        return trip
+    }
+
+    func pause(at date: Date = Date()) throws -> TripSession {
+        var trip = try requireActiveTrip()
+        guard trip.status == .active else {
+            throw TripSessionError.invalidState("Trip is not fishing")
+        }
+
+        trip.status = .paused
+        trip.pauses.append(
+            PauseInterval(id: UUID().uuidString, startedAt: date, endedAt: nil)
+        )
+        try tripStore.saveActiveTrip(trip)
+        return trip
+    }
+
+    func resume(at date: Date = Date()) throws -> TripSession {
+        var trip = try requireActiveTrip()
+        guard trip.status == .paused else {
+            throw TripSessionError.invalidState("Trip is not paused")
+        }
+
+        if let index = trip.pauses.lastIndex(where: { $0.endedAt == nil }) {
+            trip.pauses[index].endedAt = date
+        }
+        trip.status = .active
+        try tripStore.saveActiveTrip(trip)
+        return trip
+    }
+
+    func beginEnding(at date: Date = Date()) throws -> TripSession {
+        var trip = try requireActiveTrip()
+        if trip.status == .paused, let index = trip.pauses.lastIndex(where: { $0.endedAt == nil }) {
+            trip.pauses[index].endedAt = date
+            trip.status = .active
+        }
+        trip.endedAt = date
+        if let index = trip.segments.lastIndex(where: { $0.endedAt == nil }) {
+            trip.segments[index].endedAt = date
+        }
+        try tripStore.saveActiveTrip(trip)
+        return trip
+    }
+
+    func saveAndComplete(
+        weatherNote: String?,
+        tideNote: String?,
+        notes: String?,
+        spot: SpotRef?
+    ) throws -> TripSession {
+        var trip = try requireActiveTrip()
+        guard trip.endedAt != nil else {
+            throw TripSessionError.invalidState("End the trip before saving")
+        }
+
+        trip.weatherNote = weatherNote
+        trip.tideNote = tideNote
+        trip.notes = notes
+        if let spot {
+            trip.spot = spot
+        }
+        trip.status = .completed
+
+        try tripStore.upsertCompletedTrip(trip)
+        try tripStore.saveActiveTrip(nil)
+        return trip
+    }
+
+    func addPastTrip(_ trip: TripSession) throws {
+        var completed = trip
+        completed.status = .completed
+        completed.isPastTripEntry = true
+        try tripStore.upsertCompletedTrip(completed)
+    }
+
+    func reopenForContinuedFishing(at date: Date = Date()) throws -> TripSession {
+        var trip = try requireActiveTrip()
+        guard trip.endedAt != nil else {
+            throw TripSessionError.invalidState("Trip is already open")
+        }
+
+        trip.endedAt = nil
+        if let index = trip.segments.indices.last {
+            let lure = trip.segments[index].lure
+            if trip.segments[index].endedAt != nil {
+                trip.segments.append(
+                    LureSegment(id: UUID().uuidString, lure: lure, startedAt: date, endedAt: nil)
+                )
+            } else {
+                trip.segments[index].endedAt = nil
+            }
+        }
+        trip.status = .active
+        try tripStore.saveActiveTrip(trip)
+        return trip
+    }
+
+    private func requireActiveTrip() throws -> TripSession {
+        guard let trip = try tripStore.loadActiveTrip(), trip.isLive || trip.endedAt != nil else {
+            throw TripSessionError.noActiveTrip
+        }
+        return trip
+    }
+}
