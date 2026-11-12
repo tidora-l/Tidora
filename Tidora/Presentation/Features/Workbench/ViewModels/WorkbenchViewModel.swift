@@ -1,3 +1,4 @@
+import CoreLocation
 import Foundation
 import Observation
 
@@ -12,21 +13,25 @@ enum WorkbenchPhase: Equatable {
 enum WorkbenchSheet: Identifiable, Equatable {
     case spotPicker
     case switchLure
+    case switchMethod
     case logCatch
     case tripSettings
     case moreDetails
     case pastTrip
     case fullTimeline
+    case weatherLocation
 
     var id: String {
         switch self {
         case .spotPicker: return "spot"
         case .switchLure: return "switch"
+        case .switchMethod: return "method"
         case .logCatch: return "catch"
         case .tripSettings: return "settings"
         case .moreDetails: return "more"
         case .pastTrip: return "past"
         case .fullTimeline: return "timeline"
+        case .weatherLocation: return "weatherLocation"
         }
     }
 }
@@ -64,6 +69,7 @@ final class WorkbenchViewModel {
     var toastMessage: String?
     var toastAllowsUndo = false
     var activeSheet: WorkbenchSheet?
+    var showCollectCatch = false
     private var lastLoggedCatchID: String?
 
     var switchSelectedLure: LureRef?
@@ -71,23 +77,44 @@ final class WorkbenchViewModel {
     var baitUsageNote = ""
     var newSpotName = ""
 
-    var speciesName = ""
+    var selectedSpeciesID: String?
     var useUnknownSpecies = false
+    var useOtherSpecies = false
+    var customSpeciesName = ""
+    var quantityText = "1"
     var lengthText = ""
+    var weightText = ""
     var caughtAt = Date()
+    var catchPhotoData: Data?
+    var catchPhotoFileName: String?
 
     var weatherNote = ""
     var tideNote = ""
     var notes = ""
 
+    let weatherEditor: TripWeatherEditorState
+    private(set) var completedWeatherSnapshot: WeatherSnapshotPayload?
+
     private let coordinator: TripSessionCoordinator
     private let catalog: FishingCatalogPort
+    private let weatherSnapshotStore: WeatherSnapshotPort
+    private let locationProvider: DeviceLocationProvider
     private var tickerTask: Task<Void, Never>?
     private var toastTask: Task<Void, Never>?
+    private var isEndingTrip = false
 
-    init(coordinator: TripSessionCoordinator, catalog: FishingCatalogPort) {
+    init(
+        coordinator: TripSessionCoordinator,
+        catalog: FishingCatalogPort,
+        weatherEditor: TripWeatherEditorState,
+        weatherSnapshotStore: WeatherSnapshotPort,
+        locationProvider: DeviceLocationProvider
+    ) {
         self.coordinator = coordinator
         self.catalog = catalog
+        self.weatherEditor = weatherEditor
+        self.weatherSnapshotStore = weatherSnapshotStore
+        self.locationProvider = locationProvider
         self.methodName = catalog.lastMethodName()
         reloadCatalog()
         restoreSession()
@@ -162,6 +189,11 @@ final class WorkbenchViewModel {
         return nil
     }
 
+    /// Most recently used saved spot for Workbench quick pick.
+    var latestSavedSpot: FishingSpotRecord? {
+        spots.sorted { ($0.lastVisitedAt ?? .distantPast) > ($1.lastVisitedAt ?? .distantPast) }.first
+    }
+
     /// Last 3 distinct baits the angler has used, newest first.
     var recentUniqueBaits: [LureRef] {
         var seen = Set<String>()
@@ -232,6 +264,8 @@ final class WorkbenchViewModel {
             if active.needsCompletion {
                 phase = .review
                 stopTicker()
+                weatherEditor.bindTripID(active.id)
+                weatherEditor.prepare(for: active)
             } else if active.status == .paused {
                 phase = .paused
                 startTicker()
@@ -245,14 +279,12 @@ final class WorkbenchViewModel {
     }
 
     func present(_ sheet: WorkbenchSheet) {
+        if sheet == .logCatch {
+            openCollectCatch()
+            return
+        }
         if sheet == .switchLure {
             prepareBaitPicker(from: currentLure)
-        }
-        if sheet == .logCatch {
-            speciesName = ""
-            useUnknownSpecies = false
-            lengthText = ""
-            caughtAt = Date()
         }
         if sheet == .spotPicker {
             newSpotName = ""
@@ -264,9 +296,93 @@ final class WorkbenchViewModel {
         activeSheet = nil
     }
 
+    func openCollectCatch() {
+        selectedSpeciesID = nil
+        useUnknownSpecies = false
+        useOtherSpecies = false
+        customSpeciesName = ""
+        quantityText = "1"
+        lengthText = ""
+        weightText = ""
+        caughtAt = Date()
+        catchPhotoData = nil
+        catchPhotoFileName = nil
+        errorMessage = nil
+        showCollectCatch = true
+    }
+
+    var selectedCatalogSpecies: FishSpecies? {
+        FishSpeciesCatalog.species(id: selectedSpeciesID)
+    }
+
+    var selectedCatchPrefersCount: Bool {
+        useOtherSpecies || (selectedCatalogSpecies?.prefersCountOverLength ?? false)
+    }
+
+    func dismissCollectCatch() {
+        showCollectCatch = false
+        catchPhotoData = nil
+        errorMessage = nil
+    }
+
+    func selectCatchSpecies(_ species: FishSpecies) {
+        selectedSpeciesID = species.id
+        useUnknownSpecies = false
+        useOtherSpecies = false
+        customSpeciesName = ""
+    }
+
+    func selectUnknownCatchSpecies() {
+        selectedSpeciesID = nil
+        useUnknownSpecies = true
+        useOtherSpecies = false
+        customSpeciesName = ""
+    }
+
+    func selectOtherCatchSpecies() {
+        selectedSpeciesID = FishSpeciesCatalog.otherSpeciesID
+        useUnknownSpecies = false
+        useOtherSpecies = true
+    }
+
+    func setCatchPhotoData(_ data: Data?) {
+        catchPhotoData = data
+        catchPhotoFileName = nil
+    }
+
+    var collectCatchBaitLabel: String {
+        guard let lure = trip?.currentSegment?.lure else { return "Not Recorded" }
+        if lure.isUnrecorded { return "Not Recorded" }
+        return lure.categoryTitle ?? lure.name
+    }
+
+    var collectCatchMethodLabel: String {
+        trip?.methodName ?? methodName
+    }
+
+    var measurementSystem: MeasurementSystemPreference {
+        MeasurementSystemPreference.resolved(from: UserDefaultsPreferencesStore())
+    }
+
     func selectMethod(_ name: String) {
         methodName = name
         catalog.saveLastMethodName(name)
+    }
+
+    func switchMethod(_ name: String) {
+        if phase == .fishing || phase == .paused {
+            do {
+                trip = try coordinator.updateActiveTripMethod(name)
+                methodName = name
+                errorMessage = nil
+                dismissSheet()
+            } catch {
+                errorMessage = error.localizedDescription
+            }
+            return
+        }
+        selectMethod(name)
+        dismissSheet()
     }
 
     func selectSpot(_ spot: FishingSpotRecord?) {
@@ -312,7 +428,12 @@ final class WorkbenchViewModel {
         do {
             let spotRef: SpotRef? = {
                 if let selectedSpot {
-                    return SpotRef(id: selectedSpot.id, name: selectedSpot.name)
+                    return SpotRef(
+                        id: selectedSpot.id,
+                        name: selectedSpot.name,
+                        latitude: selectedSpot.latitude,
+                        longitude: selectedSpot.longitude
+                    )
                 }
                 return nil
             }()
@@ -377,33 +498,65 @@ final class WorkbenchViewModel {
 
     func saveCatch() {
         do {
+            let speciesID: String?
             let species: String
             let unknown: Bool
             if useUnknownSpecies {
+                speciesID = nil
                 species = "Unknown Species"
                 unknown = true
-            } else {
-                let trimmed = speciesName.trimmingCharacters(in: .whitespacesAndNewlines)
-                guard !trimmed.isEmpty else {
-                    throw TripSessionError.invalidState("Enter a species or choose Unknown Species")
-                }
-                species = trimmed
+            } else if useOtherSpecies || selectedSpeciesID == FishSpeciesCatalog.otherSpeciesID {
+                let trimmed = customSpeciesName.trimmingCharacters(in: .whitespacesAndNewlines)
+                speciesID = FishSpeciesCatalog.otherSpeciesID
+                species = trimmed.isEmpty ? "Other Species" : trimmed
                 unknown = false
+            } else if let selected = FishSpeciesCatalog.species(id: selectedSpeciesID) {
+                speciesID = selected.id
+                species = selected.name
+                unknown = false
+            } else {
+                throw TripSessionError.invalidState("Choose a species from the catalog")
             }
-            let length = Double(lengthText.trimmingCharacters(in: .whitespacesAndNewlines))
+
+            let system = measurementSystem
+            let prefersCount = useOtherSpecies
+                || (FishSpeciesCatalog.species(id: speciesID)?.prefersCountOverLength ?? false)
+            let quantity = max(1, Int(quantityText.trimmingCharacters(in: .whitespacesAndNewlines)) ?? 1)
+            let lengthCm = CatchMeasurementConverter.lengthInputToCm(lengthText, system: system)
+            let weightKg = CatchMeasurementConverter.weightInputToKg(weightText, system: system)
+
+            var photoFileName: String?
+            if let catchPhotoData {
+                photoFileName = try CatchPhotoStore.saveJPEG(catchPhotoData)
+            }
+
+            let lure = trip?.currentSegment?.lure
+            let baitName: String? = {
+                guard let lure else { return nil }
+                if lure.isUnrecorded { return "Not Recorded" }
+                return lure.categoryTitle ?? lure.name
+            }()
+
             let previousIDs = Set(trip?.catches.map(\.id) ?? [])
             trip = try coordinator.logCatch(
                 LogCatchInput(
+                    speciesID: speciesID,
                     speciesName: species,
                     isUnknownSpecies: unknown,
-                    lengthCm: length,
-                    photoAssetName: "paper",
-                    caughtAt: caughtAt
+                    quantity: prefersCount ? quantity : 1,
+                    lengthCm: lengthCm,
+                    weightKg: weightKg,
+                    photoAssetName: photoFileName == nil ? "paper" : nil,
+                    photoFileName: photoFileName,
+                    caughtAt: caughtAt,
+                    methodName: trip?.methodName ?? methodName,
+                    baitName: baitName,
+                    baitCategoryID: lure?.categoryID
                 )
             )
             lastLoggedCatchID = trip?.catches.first(where: { !previousIDs.contains($0.id) })?.id
             phase = trip?.status == .paused ? .paused : .fishing
-            activeSheet = nil
+            dismissCollectCatch()
             showToast("Catch saved", allowsUndo: true)
         } catch {
             errorMessage = error.localizedDescription
@@ -412,8 +565,10 @@ final class WorkbenchViewModel {
 
     func undoLastCatch() {
         guard let catchID = lastLoggedCatchID else { return }
+        let photoToDelete = trip?.catches.first(where: { $0.id == catchID })?.photoFileName
         do {
             trip = try coordinator.undoCatch(id: catchID)
+            CatchPhotoStore.delete(fileName: photoToDelete)
             lastLoggedCatchID = nil
             showToast("Catch removed")
         } catch {
@@ -441,16 +596,31 @@ final class WorkbenchViewModel {
     }
 
     func beginEnding() {
+        guard phase == .fishing || phase == .paused else { return }
+        guard !isEndingTrip else { return }
+        isEndingTrip = true
+        defer { isEndingTrip = false }
+
         do {
+            errorMessage = nil
             trip = try coordinator.beginEnding()
             phase = .review
             stopTicker()
+            weatherEditor.resetForNewReview()
+            if let trip {
+                weatherEditor.bindTripID(trip.id)
+                weatherEditor.prepare(for: trip)
+            }
         } catch {
             errorMessage = error.localizedDescription
         }
     }
 
     func keepFishing() {
+        guard let tripID = trip?.id else { return }
+        weatherEditor.cancelInFlightFetch()
+        weatherEditor.clearDraft(tripID: tripID)
+        weatherEditor.resetForNewReview()
         do {
             trip = try coordinator.reopenForContinuedFishing()
             phase = .fishing
@@ -461,13 +631,33 @@ final class WorkbenchViewModel {
     }
 
     func saveAndViewRecap() {
+        guard let activeTrip = trip else { return }
+        weatherEditor.persistDraft(tripID: activeTrip.id)
+
+        guard let weatherPayload = weatherEditor.buildConfirmedPayload(
+            tripID: activeTrip.id,
+            tripEndedAt: activeTrip.endedAt
+        ) else {
+            errorMessage = "Fix the highlighted weather fields before saving."
+            return
+        }
+
+        // Keep the trip location snapshot. Do not replace it with a later catalog edit.
+        let spotForSave = activeTrip.spot
+
         do {
+            errorMessage = nil
+            try weatherSnapshotStore.upsertSnapshot(weatherPayload)
+            try weatherSnapshotStore.deleteDraft(tripID: activeTrip.id)
+
             let finished = try coordinator.saveAndComplete(
                 weatherNote: weatherNote.nilIfBlank,
                 tideNote: tideNote.nilIfBlank,
                 notes: notes.nilIfBlank,
-                spot: trip?.spot
+                spot: spotForSave
             )
+            weatherEditor.cancelInFlightFetch()
+            completedWeatherSnapshot = weatherPayload
             completedTrip = finished
             trip = nil
             phase = .completed
@@ -477,13 +667,97 @@ final class WorkbenchViewModel {
         }
     }
 
+    func chooseWeatherLocation() {
+        present(.weatherLocation)
+    }
+
+    func applyWeatherLocationFromMap(_ spot: FishingSpotRecord) {
+        guard let currentTrip = trip, let latitude = spot.latitude, let longitude = spot.longitude else {
+            dismissSheet()
+            return
+        }
+
+        let snapshot = SpotRef(
+            id: currentTrip.spot?.id ?? spot.id,
+            name: currentTrip.spot?.name ?? spot.name,
+            latitude: latitude,
+            longitude: longitude
+        )
+
+        do {
+            let updated = try coordinator.updateActiveTripSpot(snapshot)
+            trip = updated
+            weatherEditor.applyChosenCoordinate(
+                latitude: latitude,
+                longitude: longitude,
+                name: snapshot.name,
+                source: .userChosen,
+                tripID: updated.id,
+                tripEndedAt: updated.endedAt
+            )
+            dismissSheet()
+        } catch {
+            errorMessage = error.localizedDescription
+        }
+    }
+
+    func useCurrentLocationForWeather() {
+        guard let currentTrip = trip else { return }
+        Task {
+            do {
+                let coordinate = try await locationProvider.requestCurrentCoordinate()
+                let snapshot = SpotRef(
+                    id: currentTrip.spot?.id ?? UUID().uuidString,
+                    name: currentTrip.spot?.name ?? "Current Location",
+                    latitude: coordinate.latitude,
+                    longitude: coordinate.longitude
+                )
+                let updated = try coordinator.updateActiveTripSpot(snapshot)
+                trip = updated
+                weatherEditor.applyChosenCoordinate(
+                    latitude: coordinate.latitude,
+                    longitude: coordinate.longitude,
+                    name: snapshot.name,
+                    source: .currentLocation,
+                    tripID: updated.id,
+                    tripEndedAt: updated.endedAt
+                )
+            } catch {
+                errorMessage = error.localizedDescription
+            }
+        }
+    }
+
     func finishCompleted() {
         completedTrip = nil
+        completedWeatherSnapshot = nil
         weatherNote = ""
         tideNote = ""
         notes = ""
+        weatherEditor.resetForNewReview()
         phase = .ready
         reloadCatalog()
+    }
+
+    func abandonReviewTrip() {
+        guard let tripID = trip?.id else { return }
+        do {
+            weatherEditor.cancelInFlightFetch()
+            weatherEditor.clearDraft(tripID: tripID)
+            weatherEditor.resetForNewReview()
+            try coordinator.discardActiveTrip()
+            trip = nil
+            completedTrip = nil
+            completedWeatherSnapshot = nil
+            weatherNote = ""
+            tideNote = ""
+            notes = ""
+            phase = .ready
+            stopTicker()
+            reloadCatalog()
+        } catch {
+            errorMessage = error.localizedDescription
+        }
     }
 
     private func prepareBaitPicker(from lure: LureRef) {

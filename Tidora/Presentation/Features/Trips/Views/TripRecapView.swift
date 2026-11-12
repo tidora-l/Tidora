@@ -2,6 +2,7 @@ import SwiftUI
 
 struct TripRecapView: View {
     let trip: TripSession
+    var weatherSnapshot: WeatherSnapshotPayload?
     @Environment(\.dismiss) private var dismiss
 
     private var recap: TripRecap {
@@ -17,6 +18,10 @@ struct TripRecapView: View {
                     LabeledContent("Effective fishing", value: DurationText.format(recap.effectiveFishingSeconds))
                     LabeledContent("Catches", value: "\(recap.catchCount)")
                     LabeledContent("Catch rate", value: DurationText.rate(recap.catchesPerHour))
+                }
+
+                if let weatherSnapshot, weatherSnapshot.confirmedData != .empty || weatherSnapshot.fetchStatus != .skipped {
+                    WeatherSnapshotRecapSection(snapshot: weatherSnapshot)
                 }
 
                 Section("Lure Effectiveness") {
@@ -44,9 +49,8 @@ struct TripRecapView: View {
                     }
                 }
 
-                if trip.notes != nil || trip.weatherNote != nil || trip.tideNote != nil {
+                if trip.notes != nil || trip.tideNote != nil {
                     Section("Notes") {
-                        if let weatherNote = trip.weatherNote { Text("Weather: \(weatherNote)") }
                         if let tideNote = trip.tideNote { Text("Tide: \(tideNote)") }
                         if let notes = trip.notes { Text(notes) }
                     }

@@ -1,3 +1,4 @@
+import CoreLocation
 import Foundation
 
 enum TripStatus: String, Codable, Equatable {
@@ -9,8 +10,24 @@ enum TripStatus: String, Codable, Equatable {
 struct SpotRef: Codable, Equatable, Hashable, Identifiable {
     var id: String
     var name: String
+    var latitude: Double?
+    var longitude: Double?
 
     static let unspecified = SpotRef(id: "spot.unspecified", name: "Not Set")
+
+    init(id: String, name: String, latitude: Double? = nil, longitude: Double? = nil) {
+        self.id = id
+        self.name = name
+        self.latitude = latitude
+        self.longitude = longitude
+    }
+
+    var coordinate: CLLocationCoordinate2D? {
+        guard let latitude, let longitude else { return nil }
+        return CLLocationCoordinate2D(latitude: latitude, longitude: longitude)
+    }
+
+    var hasCoordinate: Bool { coordinate != nil }
 }
 
 struct LureRef: Codable, Equatable, Hashable, Identifiable {
@@ -73,12 +90,75 @@ struct PauseInterval: Codable, Equatable, Identifiable {
 
 struct CatchEntry: Codable, Equatable, Identifiable {
     var id: String
+    var speciesID: String?
     var speciesName: String
     var isUnknownSpecies: Bool
+    var quantity: Int
     var lengthCm: Double?
+    var weightKg: Double?
     var photoAssetName: String?
+    var photoFileName: String?
     var caughtAt: Date
     var lureSegmentID: String
+    var methodName: String?
+    var baitName: String?
+    var baitCategoryID: String?
+
+    enum CodingKeys: String, CodingKey {
+        case id, speciesID, speciesName, isUnknownSpecies, quantity
+        case lengthCm, weightKg, photoAssetName, photoFileName
+        case caughtAt, lureSegmentID, methodName, baitName, baitCategoryID
+    }
+
+    init(
+        id: String,
+        speciesID: String? = nil,
+        speciesName: String,
+        isUnknownSpecies: Bool,
+        quantity: Int = 1,
+        lengthCm: Double? = nil,
+        weightKg: Double? = nil,
+        photoAssetName: String? = nil,
+        photoFileName: String? = nil,
+        caughtAt: Date,
+        lureSegmentID: String,
+        methodName: String? = nil,
+        baitName: String? = nil,
+        baitCategoryID: String? = nil
+    ) {
+        self.id = id
+        self.speciesID = speciesID
+        self.speciesName = speciesName
+        self.isUnknownSpecies = isUnknownSpecies
+        self.quantity = max(1, quantity)
+        self.lengthCm = lengthCm
+        self.weightKg = weightKg
+        self.photoAssetName = photoAssetName
+        self.photoFileName = photoFileName
+        self.caughtAt = caughtAt
+        self.lureSegmentID = lureSegmentID
+        self.methodName = methodName
+        self.baitName = baitName
+        self.baitCategoryID = baitCategoryID
+    }
+
+    init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        id = try container.decode(String.self, forKey: .id)
+        speciesID = try container.decodeIfPresent(String.self, forKey: .speciesID)
+        speciesName = try container.decode(String.self, forKey: .speciesName)
+        isUnknownSpecies = try container.decode(Bool.self, forKey: .isUnknownSpecies)
+        quantity = max(1, try container.decodeIfPresent(Int.self, forKey: .quantity) ?? 1)
+        lengthCm = try container.decodeIfPresent(Double.self, forKey: .lengthCm)
+        weightKg = try container.decodeIfPresent(Double.self, forKey: .weightKg)
+        photoAssetName = try container.decodeIfPresent(String.self, forKey: .photoAssetName)
+        photoFileName = try container.decodeIfPresent(String.self, forKey: .photoFileName)
+        caughtAt = try container.decode(Date.self, forKey: .caughtAt)
+        lureSegmentID = try container.decode(String.self, forKey: .lureSegmentID)
+        methodName = try container.decodeIfPresent(String.self, forKey: .methodName)
+        baitName = try container.decodeIfPresent(String.self, forKey: .baitName)
+        baitCategoryID = try container.decodeIfPresent(String.self, forKey: .baitCategoryID)
+    }
 }
 
 struct TripSession: Codable, Equatable, Identifiable {

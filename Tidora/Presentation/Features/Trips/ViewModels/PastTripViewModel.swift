@@ -34,12 +34,19 @@ final class PastTripViewModel {
             catches.append(
                 CatchEntry(
                     id: UUID().uuidString,
+                    speciesID: nil,
                     speciesName: "Unknown Species",
                     isUnknownSpecies: true,
+                    quantity: 1,
                     lengthCm: nil,
+                    weightKg: nil,
                     photoAssetName: "paper",
+                    photoFileName: nil,
                     caughtAt: startedAt.addingTimeInterval(60),
-                    lureSegmentID: unknownSegmentID
+                    lureSegmentID: unknownSegmentID,
+                    methodName: methodName,
+                    baitName: "Not Recorded",
+                    baitCategoryID: nil
                 )
             )
         }

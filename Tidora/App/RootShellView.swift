@@ -13,13 +13,10 @@ struct RootShellView: View {
                 Label("Workbench", systemImage: "water.waves")
             }
 
-            TripsHomeView(
-                viewModel: composition.tripsHomeViewModel,
-                makePastTripViewModel: composition.makePastTripViewModel
-            )
-            .tabItem {
-                Label("Trips", systemImage: "book.closed")
-            }
+            StoriesView(viewModel: composition.storiesViewModel)
+                .tabItem {
+                    Label("Stories", systemImage: "text.bubble")
+                }
 
             SpotsView(viewModel: composition.spotsViewModel)
                 .tabItem {

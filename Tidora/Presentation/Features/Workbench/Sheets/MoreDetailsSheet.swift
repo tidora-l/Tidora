@@ -7,7 +7,6 @@ struct MoreDetailsSheet: View {
         NavigationStack {
             Form {
                 Section("Conditions") {
-                    TextField("Weather", text: $viewModel.weatherNote)
                     TextField("Tide", text: $viewModel.tideNote)
                 }
                 Section("Notes") {
