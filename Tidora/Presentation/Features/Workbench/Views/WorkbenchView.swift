@@ -1,8 +1,13 @@
 import SwiftUI
+import UIKit
 
 struct WorkbenchView: View {
     @Bindable var viewModel: WorkbenchViewModel
     let makePastTripViewModel: () -> PastTripViewModel
+    @State private var showKeepFishingConfirm = false
+    @State private var showAbandonConfirm = false
+    @State private var metricDetailKind: ReviewMetricDetailKind?
+    @State private var selectedCatchDetail: CatchEntry?
 
     var body: some View {
         NavigationStack {
@@ -11,7 +16,9 @@ struct WorkbenchView: View {
 
                 ScrollView(showsIndicators: false) {
                     VStack(alignment: .leading, spacing: 20) {
-                        header
+                        if viewModel.phase != .review {
+                            header
+                        }
 
                         switch viewModel.phase {
                         case .ready:
@@ -26,7 +33,7 @@ struct WorkbenchView: View {
                     }
                     .padding(.horizontal, 20)
                     .padding(.top, 8)
-                    .padding(.bottom, 120)
+                    .padding(.bottom, hidesBottomTabBar ? 28 : 120)
                 }
                 .scrollDismissesKeyboard(.interactively)
 
@@ -36,19 +43,69 @@ struct WorkbenchView: View {
                         .transition(.move(edge: .top).combined(with: .opacity))
                         .animation(.spring(response: 0.35, dampingFraction: 0.86), value: viewModel.toastMessage)
                 }
+
+                if let kind = metricDetailKind, let trip = viewModel.trip {
+                    ReviewMetricDetailOverlay(kind: kind, trip: trip) {
+                        withAnimation(.spring(response: 0.28, dampingFraction: 0.86)) {
+                            metricDetailKind = nil
+                        }
+                    }
+                    .zIndex(20)
+                }
+
+                if let entry = selectedCatchDetail {
+                    CatchDetailOverlay(entry: entry) {
+                        withAnimation(.spring(response: 0.28, dampingFraction: 0.86)) {
+                            selectedCatchDetail = nil
+                        }
+                    }
+                    .zIndex(25)
+                }
+
+                if viewModel.showCollectCatch {
+                    CollectCatchOverlay(viewModel: viewModel)
+                        .zIndex(30)
+                        .transition(.opacity)
+                }
             }
-            .navigationBarHidden(true)
+            .animation(.spring(response: 0.28, dampingFraction: 0.86), value: viewModel.showCollectCatch)
+            .animation(.spring(response: 0.28, dampingFraction: 0.86), value: selectedCatchDetail?.id)
+            .toolbar(.hidden, for: .navigationBar)
+            .hidesTabBar(hidesBottomTabBar)
+            .animation(.easeInOut(duration: 0.32), value: viewModel.phase)
             .dismissKeyboardOnOutsideTap()
             .onAppear { viewModel.onAppear() }
             .onDisappear { viewModel.onDisappear() }
+            .alert("Continue Fishing?", isPresented: $showKeepFishingConfirm) {
+                Button("Keep Fishing") {
+                    withAnimation(.easeInOut(duration: 0.32)) {
+                        viewModel.keepFishing()
+                    }
+                }
+                Button("Stay on Review", role: .cancel) {}
+            } message: {
+                Text("Go back to fishing? Review time will count as a pause.")
+            }
+            .alert("Discard This Trip?", isPresented: $showAbandonConfirm) {
+                Button("Discard Trip", role: .destructive) {
+                    withAnimation(.easeInOut(duration: 0.32)) {
+                        viewModel.abandonReviewTrip()
+                    }
+                }
+                Button("Cancel", role: .cancel) {}
+            } message: {
+                Text("This trip will not be saved and cannot be recovered.")
+            }
             .sheet(item: $viewModel.activeSheet) { sheet in
                 switch sheet {
                 case .spotPicker:
                     SpotPickerSheet(viewModel: viewModel)
                 case .switchLure:
                     SwitchLureSheet(viewModel: viewModel)
+                case .switchMethod:
+                    SwitchMethodSheet(viewModel: viewModel)
                 case .logCatch:
-                    LogCatchSheet(viewModel: viewModel)
+                    EmptyView()
                 case .tripSettings:
                     TripSettingsSheet(viewModel: viewModel)
                 case .moreDetails:
@@ -59,35 +116,38 @@ struct WorkbenchView: View {
                     }
                 case .fullTimeline:
                     FullTimelineSheet(events: viewModel.timelineEvents)
+                case .weatherLocation:
+                    NavigationStack {
+                        MapSpotPickerView { spot in
+                            viewModel.applyWeatherLocationFromMap(spot)
+                        }
+                    }
                 }
             }
         }
         .tint(WorkbenchTheme.mint)
     }
 
+    private var hidesBottomTabBar: Bool {
+        switch viewModel.phase {
+        case .ready:
+            return false
+        case .fishing, .paused, .review, .completed:
+            return true
+        }
+    }
+
     // MARK: - Header
 
     private var header: some View {
-        HStack(alignment: .top) {
-            VStack(alignment: .leading, spacing: 4) {
-                Text(viewModel.headerDateText)
-                    .font(.system(size: 11, weight: .semibold))
-                    .tracking(1.1)
-                    .foregroundStyle(WorkbenchTheme.secondary)
-                Text("Workbench")
-                    .font(.system(size: 32, weight: .bold, design: .serif))
-                    .foregroundStyle(WorkbenchTheme.ink)
-            }
-            Spacer()
-            Button {
-                viewModel.present(.tripSettings)
-            } label: {
-                WorkbenchIcon(icon: .settings, size: 18, color: WorkbenchTheme.ink)
-                    .frame(width: 40, height: 40)
-                    .background(WorkbenchTheme.surface)
-                    .clipShape(Circle())
-                    .shadow(color: .black.opacity(0.04), radius: 8, y: 2)
-            }
+        VStack(alignment: .leading, spacing: 4) {
+            Text(viewModel.headerDateText)
+                .font(.system(size: 11, weight: .semibold))
+                .tracking(1.1)
+                .foregroundStyle(WorkbenchTheme.secondary)
+            Text("Workbench")
+                .font(.system(size: 32, weight: .bold, design: .serif))
+                .foregroundStyle(WorkbenchTheme.ink)
         }
     }
 
@@ -143,7 +203,7 @@ struct WorkbenchView: View {
                     Text("More Details")
                         .font(.system(size: 14, weight: .medium))
                     Spacer()
-                    Text("Weather · Tide · Notes")
+                    Text("Tide · Notes")
                         .font(.system(size: 13))
                         .foregroundStyle(WorkbenchTheme.secondary)
                     WorkbenchIcon(icon: .chevron, size: 14, color: WorkbenchTheme.secondary)
@@ -158,7 +218,9 @@ struct WorkbenchView: View {
             .buttonStyle(.plain)
 
             Button {
-                viewModel.startFishing()
+                withAnimation(.easeInOut(duration: 0.32)) {
+                    viewModel.startFishing()
+                }
             } label: {
                 Text("Start Fishing")
                     .font(.system(size: 17, weight: .semibold))
@@ -215,14 +277,14 @@ struct WorkbenchView: View {
 
     private var liveContent: some View {
         let paused = viewModel.phase == .paused
-        return VStack(alignment: .leading, spacing: 18) {
+        return VStack(alignment: .leading, spacing: 16) {
             spotMeta
 
             timerHeroCard(paused: paused)
 
-            currentLureModule
+            fishTankCard
 
-            actionArea(paused: paused)
+            liveActionPad(paused: paused)
 
             timelineSection
 
@@ -233,18 +295,35 @@ struct WorkbenchView: View {
     }
 
     private var spotMeta: some View {
-        VStack(alignment: .leading, spacing: 4) {
+        VStack(alignment: .leading, spacing: 8) {
             Text(viewModel.spotTitle)
-                .font(.system(size: 20, weight: .semibold))
+                .font(.system(size: 20, weight: .semibold, design: .serif))
                 .foregroundStyle(WorkbenchTheme.ink)
-            Text(viewModel.methodSubtitle)
-                .font(.system(size: 14))
-                .foregroundStyle(WorkbenchTheme.secondary)
+
+            HStack(spacing: 8) {
+                liveMetaChip(icon: .method, text: viewModel.trip?.methodName ?? viewModel.methodName)
+                liveMetaChip(icon: .lure, text: baitDisplayName(viewModel.currentLure))
+            }
         }
     }
 
+    private func liveMetaChip(icon: WorkbenchAssetIcon, text: String) -> some View {
+        HStack(spacing: 6) {
+            WorkbenchIcon(icon: icon, size: 12, color: WorkbenchTheme.deepSea)
+            Text(text)
+                .font(.system(size: 12, weight: .medium))
+                .foregroundStyle(WorkbenchTheme.ink)
+                .lineLimit(1)
+        }
+        .padding(.horizontal, 10)
+        .padding(.vertical, 7)
+        .background(WorkbenchTheme.surface)
+        .clipShape(Capsule())
+    }
+
     private func timerHeroCard(paused: Bool) -> some View {
-        ZStack {
+        let catchTotal = (viewModel.trip?.catches ?? []).reduce(0) { $0 + max(1, $1.quantity) }
+        return ZStack {
             WorkbenchTheme.deepSea
             WaterTextureOverlay()
                 .opacity(0.9)
@@ -289,7 +368,7 @@ struct WorkbenchView: View {
                     .frame(height: 1)
 
                 HStack {
-                    Text("\(viewModel.trip?.catches.count ?? 0) Catches")
+                    Text("\(catchTotal) Catches")
                         .font(.system(size: 14, weight: .medium))
                     Spacer()
                     Text("\(viewModel.trip?.segments.count ?? 0) Bait Segments")
@@ -303,50 +382,129 @@ struct WorkbenchView: View {
         .shadow(color: WorkbenchTheme.deepSea.opacity(0.18), radius: 18, y: 8)
     }
 
-    private var currentLureModule: some View {
-        HStack(spacing: 14) {
-            LureSilhouetteView(lure: viewModel.currentLure)
-                .padding(10)
-                .background(WorkbenchTheme.surface)
-                .clipShape(RoundedRectangle(cornerRadius: 14))
-
-            VStack(alignment: .leading, spacing: 4) {
-                Text("CURRENT BAIT / LURE")
+    private var fishTankCard: some View {
+        let catches = (viewModel.trip?.catches ?? []).sorted { $0.caughtAt > $1.caughtAt }
+        let totalQuantity = catches.reduce(0) { $0 + max(1, $1.quantity) }
+        return VStack(alignment: .leading, spacing: 12) {
+            HStack(spacing: 8) {
+                WorkbenchIcon(icon: .fishTank, size: 15, color: WorkbenchTheme.deepSea)
+                Text("FISH TANK")
                     .font(.system(size: 10, weight: .bold))
                     .tracking(1.1)
                     .foregroundStyle(WorkbenchTheme.secondary)
-                Text(baitDisplayName(viewModel.currentLure))
-                    .font(.system(size: 18, weight: .semibold))
+                Spacer()
+                Text("\(totalQuantity)")
+                    .font(.system(size: 13, weight: .bold, design: .rounded))
                     .foregroundStyle(WorkbenchTheme.ink)
-                if let note = viewModel.currentBaitNote {
-                    Text(note)
-                        .font(.system(size: 13))
-                        .foregroundStyle(WorkbenchTheme.secondary)
-                        .lineLimit(2)
+                    .padding(.horizontal, 8)
+                    .padding(.vertical, 4)
+                    .background(WorkbenchTheme.mint.opacity(0.28))
+                    .clipShape(Capsule())
+            }
+
+            if catches.isEmpty {
+                HStack(spacing: 12) {
+                    ZStack {
+                        RoundedRectangle(cornerRadius: 14, style: .continuous)
+                            .fill(WorkbenchTheme.pageBackground)
+                            .frame(width: 48, height: 48)
+                        WorkbenchIcon(icon: .fishTank, size: 22, color: WorkbenchTheme.secondary)
+                    }
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text("No fish yet")
+                            .font(.system(size: 16, weight: .semibold))
+                            .foregroundStyle(WorkbenchTheme.ink)
+                        Text("Collected catches will appear here")
+                            .font(.system(size: 12))
+                            .foregroundStyle(WorkbenchTheme.secondary)
+                    }
+                    Spacer(minLength: 0)
                 }
-                Text(lureDetailText)
-                    .font(.system(size: 13))
-                    .foregroundStyle(WorkbenchTheme.secondary)
+            } else {
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 10) {
+                        ForEach(catches) { entry in
+                            fishTankItem(entry)
+                        }
+                    }
+                }
             }
-            Spacer(minLength: 8)
-            Button("Change") {
-                viewModel.present(.switchLure)
-            }
-            .font(.system(size: 14, weight: .semibold))
-            .foregroundStyle(WorkbenchTheme.deepSea)
-            .padding(.horizontal, 14)
-            .padding(.vertical, 10)
-            .background(WorkbenchTheme.deepSea.opacity(0.08))
-            .clipShape(Capsule())
         }
         .padding(14)
-        .background(WorkbenchTheme.surface.opacity(0.7))
-        .clipShape(RoundedRectangle(cornerRadius: 18))
+        .background(WorkbenchTheme.surface)
+        .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
+        .shadow(color: .black.opacity(0.03), radius: 8, y: 2)
     }
 
-    private var lureDetailText: String {
-        let minutes = Int((viewModel.currentLureSeconds / 60).rounded())
-        return "\(minutes)m active · \(viewModel.currentLureCatchCount) catches"
+    private func fishTankItem(_ entry: CatchEntry) -> some View {
+        let illustration = FishSpeciesCatalog.illustrationAssetName(for: entry)
+        return Button {
+            withAnimation(.spring(response: 0.28, dampingFraction: 0.86)) {
+                selectedCatchDetail = entry
+            }
+        } label: {
+            VStack(alignment: .leading, spacing: 8) {
+                ZStack {
+                    RoundedRectangle(cornerRadius: 12, style: .continuous)
+                        .fill(WorkbenchTheme.pageBackground)
+                        .frame(width: 88, height: 72)
+
+                    Group {
+                        if let image = CatchPhotoStore.loadImage(fileName: entry.photoFileName) {
+                            Image(uiImage: image)
+                                .resizable()
+                                .scaledToFit()
+                                .padding(6)
+                        } else if let name = entry.photoAssetName, UIImage(named: name) != nil {
+                            Image(name)
+                                .resizable()
+                                .scaledToFit()
+                                .padding(6)
+                        } else {
+                            SpeciesIllustrationView(assetName: illustration, size: 48)
+                        }
+                    }
+                    .frame(width: 88, height: 72)
+                }
+                .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+
+                Text(entry.isUnknownSpecies ? "Unknown" : entry.speciesName)
+                    .font(.system(size: 12, weight: .semibold))
+                    .foregroundStyle(WorkbenchTheme.ink)
+                    .lineLimit(1)
+                    .frame(width: 88, alignment: .leading)
+
+                HStack(spacing: 4) {
+                    Text(fishTankTimeText(entry.caughtAt))
+                    if entry.quantity > 1 {
+                        Text("· ×\(entry.quantity)")
+                    }
+                }
+                .font(.system(size: 10, weight: .medium))
+                .foregroundStyle(WorkbenchTheme.secondary)
+            }
+            .padding(8)
+            .padding(.top, 4)
+            .background(WorkbenchTheme.pageBackground.opacity(0.65))
+            .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+            .overlay(alignment: .topTrailing) {
+                SpeciesIllustrationView(assetName: illustration, size: 22)
+                    .padding(3)
+                    .background(
+                        Circle()
+                            .fill(WorkbenchTheme.surface.opacity(0.96))
+                            .shadow(color: .black.opacity(0.08), radius: 2, y: 1)
+                    )
+                    .padding(4)
+            }
+        }
+        .buttonStyle(.plain)
+    }
+
+    private func fishTankTimeText(_ date: Date) -> String {
+        let formatter = DateFormatter()
+        formatter.dateFormat = "h:mm a"
+        return formatter.string(from: date)
     }
 
     private var readyBaitValue: String {
@@ -361,104 +519,205 @@ struct WorkbenchView: View {
         return lure.categoryTitle ?? lure.name
     }
 
-    private func actionArea(paused: Bool) -> some View {
+    private func liveActionPad(paused: Bool) -> some View {
         VStack(spacing: 12) {
             if paused {
-                Button {
+                livePrimaryButton(
+                    title: "Resume Fishing",
+                    systemImage: "play.fill",
+                    fill: WorkbenchTheme.mint
+                ) {
                     viewModel.resume()
-                } label: {
-                    Label("Resume Fishing", systemImage: "play.fill")
-                        .font(.system(size: 17, weight: .semibold))
-                        .foregroundStyle(WorkbenchTheme.ink)
-                        .frame(maxWidth: .infinity)
-                        .padding(.vertical, 16)
-                        .background(WorkbenchTheme.mint)
-                        .clipShape(RoundedRectangle(cornerRadius: 16))
                 }
-            } else {
-                Button {
-                    viewModel.present(.logCatch)
-                } label: {
-                    Label("Log Catch", systemImage: "plus")
-                        .font(.system(size: 17, weight: .semibold))
-                        .foregroundStyle(WorkbenchTheme.ink)
-                        .frame(maxWidth: .infinity)
-                        .padding(.vertical, 16)
-                        .background(WorkbenchTheme.mint)
-                        .clipShape(RoundedRectangle(cornerRadius: 16))
-                }
-            }
 
-            if paused {
-                HStack(spacing: 12) {
-                    Button {
-                        viewModel.present(.logCatch)
-                    } label: {
-                        Text("Log Catch")
-                            .font(.system(size: 15, weight: .semibold))
-                            .foregroundStyle(WorkbenchTheme.ink)
-                            .frame(maxWidth: .infinity)
-                            .padding(.vertical, 13)
-                            .background(WorkbenchTheme.surface)
-                            .clipShape(RoundedRectangle(cornerRadius: 14))
-                    }
-
-                    Button {
+                LazyVGrid(
+                    columns: [
+                        GridItem(.flexible(), spacing: 10),
+                        GridItem(.flexible(), spacing: 10),
+                        GridItem(.flexible(), spacing: 10)
+                    ],
+                    spacing: 10
+                ) {
+                    liveToolButton(
+                        title: "Collect",
+                        subtitle: "Locked",
+                        icon: .fishingPole,
+                        locked: true
+                    ) {}
+                    liveToolButton(
+                        title: "Switch",
+                        subtitle: "Bait",
+                        icon: .lure
+                    ) {
                         viewModel.present(.switchLure)
-                    } label: {
-                        Text("Change Bait / Lure")
-                            .font(.system(size: 15, weight: .semibold))
-                            .foregroundStyle(WorkbenchTheme.ink)
-                            .frame(maxWidth: .infinity)
-                            .padding(.vertical, 13)
-                            .background(WorkbenchTheme.surface)
-                            .clipShape(RoundedRectangle(cornerRadius: 14))
                     }
-                }
-
-                Button {
-                    viewModel.beginEnding()
-                } label: {
-                    Text("End Trip")
-                        .font(.system(size: 15, weight: .medium))
-                        .foregroundStyle(WorkbenchTheme.secondary)
-                        .frame(maxWidth: .infinity)
-                        .padding(.vertical, 13)
-                        .overlay(
-                            RoundedRectangle(cornerRadius: 14)
-                                .stroke(WorkbenchTheme.hairline, lineWidth: 1)
-                        )
+                    liveToolButton(
+                        title: "Switch",
+                        subtitle: "Method",
+                        icon: .method
+                    ) {
+                        viewModel.present(.switchMethod)
+                    }
                 }
             } else {
-                HStack(spacing: 12) {
-                    Button {
-                        viewModel.pause()
-                    } label: {
-                        Text("Pause")
-                            .font(.system(size: 15, weight: .semibold))
-                            .foregroundStyle(WorkbenchTheme.ink)
-                            .frame(maxWidth: .infinity)
-                            .padding(.vertical, 13)
-                            .background(WorkbenchTheme.surface)
-                            .clipShape(RoundedRectangle(cornerRadius: 14))
-                    }
+                livePrimaryButton(
+                    title: "Collect Catch",
+                    assetIcon: .fishingPole,
+                    fill: WorkbenchTheme.mint
+                ) {
+                    viewModel.present(.logCatch)
+                }
 
-                    Button {
-                        viewModel.beginEnding()
-                    } label: {
-                        Text("End Trip")
-                            .font(.system(size: 15, weight: .medium))
-                            .foregroundStyle(WorkbenchTheme.secondary)
-                            .frame(maxWidth: .infinity)
-                            .padding(.vertical, 13)
-                            .overlay(
-                                RoundedRectangle(cornerRadius: 14)
-                                    .stroke(WorkbenchTheme.hairline, lineWidth: 1)
-                            )
+                LazyVGrid(
+                    columns: [
+                        GridItem(.flexible(), spacing: 10),
+                        GridItem(.flexible(), spacing: 10),
+                        GridItem(.flexible(), spacing: 10)
+                    ],
+                    spacing: 10
+                ) {
+                    liveToolButton(
+                        title: "Switch",
+                        subtitle: "Bait",
+                        icon: .lure
+                    ) {
+                        viewModel.present(.switchLure)
+                    }
+                    liveToolButton(
+                        title: "Switch",
+                        subtitle: "Method",
+                        icon: .method
+                    ) {
+                        viewModel.present(.switchMethod)
+                    }
+                    liveToolButton(
+                        title: "Pause",
+                        subtitle: "Break",
+                        icon: .reviewPause,
+                        emphasize: true
+                    ) {
+                        viewModel.pause()
                     }
                 }
             }
+
+            Button {
+                withAnimation(.easeInOut(duration: 0.32)) {
+                    viewModel.beginEnding()
+                }
+            } label: {
+                Text("End Trip")
+                    .font(.system(size: 15, weight: .medium))
+                    .foregroundStyle(WorkbenchTheme.secondary)
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 13)
+                    .background(WorkbenchTheme.surface.opacity(0.55))
+                    .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 14, style: .continuous)
+                            .stroke(WorkbenchTheme.hairline, lineWidth: 1)
+                    )
+            }
+            .buttonStyle(.plain)
         }
+    }
+
+    private func livePrimaryButton(
+        title: String,
+        systemImage: String? = nil,
+        assetIcon: WorkbenchAssetIcon? = nil,
+        fill: Color,
+        action: @escaping () -> Void
+    ) -> some View {
+        Button(action: action) {
+            HStack(spacing: 10) {
+                if let assetIcon {
+                    WorkbenchIcon(icon: assetIcon, size: 20, color: WorkbenchTheme.ink)
+                } else if let systemImage {
+                    Image(systemName: systemImage)
+                        .font(.system(size: 16, weight: .bold))
+                }
+                Text(title)
+                    .font(.system(size: 17, weight: .semibold))
+            }
+            .foregroundStyle(WorkbenchTheme.ink)
+            .frame(maxWidth: .infinity)
+            .padding(.vertical, 17)
+            .background(fill)
+            .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+            .shadow(color: fill.opacity(0.35), radius: 12, y: 5)
+        }
+        .buttonStyle(.plain)
+    }
+
+    private func liveToolButton(
+        title: String,
+        subtitle: String,
+        icon: WorkbenchAssetIcon,
+        emphasize: Bool = false,
+        locked: Bool = false,
+        action: @escaping () -> Void
+    ) -> some View {
+        Button(action: action) {
+            VStack(spacing: 10) {
+                ZStack(alignment: .topTrailing) {
+                    ZStack {
+                        RoundedRectangle(cornerRadius: 14, style: .continuous)
+                            .fill(
+                                locked
+                                    ? WorkbenchTheme.pageBackground.opacity(0.7)
+                                    : (emphasize ? WorkbenchTheme.amber.opacity(0.18) : WorkbenchTheme.pageBackground)
+                            )
+                            .frame(width: 44, height: 44)
+                        WorkbenchIcon(
+                            icon: icon,
+                            size: 20,
+                            color: locked
+                                ? WorkbenchTheme.secondary.opacity(0.55)
+                                : (emphasize ? WorkbenchTheme.amber : WorkbenchTheme.deepSea)
+                        )
+                    }
+
+                    if locked {
+                        Image(systemName: "lock.fill")
+                            .font(.system(size: 9, weight: .bold))
+                            .foregroundStyle(WorkbenchTheme.secondary)
+                            .padding(4)
+                            .background(WorkbenchTheme.surface)
+                            .clipShape(Circle())
+                            .offset(x: 4, y: -4)
+                    }
+                }
+
+                VStack(spacing: 2) {
+                    Text(title)
+                        .font(.system(size: 12, weight: .semibold))
+                        .foregroundStyle(locked ? WorkbenchTheme.secondary : WorkbenchTheme.ink)
+                    Text(subtitle)
+                        .font(.system(size: 11, weight: .medium))
+                        .foregroundStyle(WorkbenchTheme.secondary)
+                }
+            }
+            .frame(maxWidth: .infinity)
+            .padding(.vertical, 14)
+            .padding(.horizontal, 6)
+            .background(locked ? WorkbenchTheme.pageBackground.opacity(0.55) : WorkbenchTheme.surface)
+            .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
+            .overlay(
+                RoundedRectangle(cornerRadius: 18, style: .continuous)
+                    .stroke(
+                        locked
+                            ? WorkbenchTheme.hairline.opacity(0.7)
+                            : (emphasize ? WorkbenchTheme.amber.opacity(0.35) : WorkbenchTheme.hairline),
+                        lineWidth: 1
+                    )
+            )
+            .shadow(color: .black.opacity(locked ? 0 : 0.025), radius: 6, y: 2)
+            .opacity(locked ? 0.72 : 1)
+        }
+        .buttonStyle(.plain)
+        .disabled(locked)
+        .accessibilityLabel(locked ? "\(title) locked while paused" : "\(title) \(subtitle)")
     }
 
     private var timelineSection: some View {
@@ -541,105 +800,229 @@ struct WorkbenchView: View {
 
     private var reviewContent: some View {
         VStack(alignment: .leading, spacing: 18) {
-            Text("Review Trip")
-                .font(.system(size: 24, weight: .bold, design: .serif))
-                .foregroundStyle(WorkbenchTheme.ink)
-
-            if let trip = viewModel.trip, let endedAt = trip.endedAt {
-                Text("Ended \(timeString(endedAt)) · \(viewModel.spotTitle)")
-                    .font(.system(size: 14))
-                    .foregroundStyle(WorkbenchTheme.secondary)
-            }
+            reviewHeader
 
             if let preview = viewModel.reviewRecap {
-                VStack(spacing: 12) {
-                    reviewStat("Catches", "\(preview.catchCount)")
-                    reviewStat("Active Time", DurationText.format(preview.effectiveFishingSeconds))
-                    reviewStat("Paused", DurationText.format(max(0, preview.totalSpanSeconds - preview.effectiveFishingSeconds)))
-                    reviewStat("Total Span", DurationText.format(preview.totalSpanSeconds))
+                LazyVGrid(
+                    columns: [GridItem(.flexible(), spacing: 10), GridItem(.flexible(), spacing: 10)],
+                    spacing: 10
+                ) {
+                    Button {
+                        withAnimation(.spring(response: 0.28, dampingFraction: 0.86)) {
+                            metricDetailKind = .catches
+                        }
+                    } label: {
+                        reviewMetricTile(
+                            icon: .reviewFish,
+                            title: "Catches",
+                            value: "\(preview.catchCount)"
+                        )
+                    }
+                    .buttonStyle(.plain)
+
+                    Button {
+                        withAnimation(.spring(response: 0.28, dampingFraction: 0.86)) {
+                            metricDetailKind = .active
+                        }
+                    } label: {
+                        reviewMetricTile(
+                            icon: .reviewTimer,
+                            title: "Active",
+                            value: DurationText.format(preview.effectiveFishingSeconds)
+                        )
+                    }
+                    .buttonStyle(.plain)
+
+                    Button {
+                        withAnimation(.spring(response: 0.28, dampingFraction: 0.86)) {
+                            metricDetailKind = .paused
+                        }
+                    } label: {
+                        reviewMetricTile(
+                            icon: .reviewPause,
+                            title: "Paused",
+                            value: DurationText.format(max(0, preview.totalSpanSeconds - preview.effectiveFishingSeconds))
+                        )
+                    }
+                    .buttonStyle(.plain)
+
+                    reviewMetricTile(
+                        icon: .reviewSpan,
+                        title: "Total Span",
+                        value: DurationText.format(preview.totalSpanSeconds)
+                    )
                 }
-                .padding(16)
-                .background(WorkbenchTheme.surface)
-                .clipShape(RoundedRectangle(cornerRadius: 18))
 
                 if let trip = viewModel.trip {
-                    VStack(alignment: .leading, spacing: 10) {
-                        Text("Bait / Lure Segments")
-                            .font(.system(size: 16, weight: .semibold))
-                        ForEach(trip.segments) { segment in
-                            let seconds = TripTimelineCalculator.segmentEffectiveSeconds(
-                                segment: segment,
-                                pauses: trip.pauses
-                            )
-                            let catches = TripTimelineCalculator.catchCount(for: segment.id, in: trip)
-                            HStack {
-                                Text(baitDisplayName(segment.lure))
-                                Spacer()
-                                Text("\(DurationText.format(seconds)) · \(catches)")
-                                    .foregroundStyle(WorkbenchTheme.secondary)
-                            }
-                            .font(.system(size: 14))
-                        }
+                    ReviewBaitUsageCard(trip: trip) { lure in
+                        baitDisplayName(lure)
                     }
-                    .padding(16)
-                    .background(WorkbenchTheme.surface)
-                    .clipShape(RoundedRectangle(cornerRadius: 18))
                 }
             }
 
-            VStack(alignment: .leading, spacing: 10) {
-                Text("More Details")
-                    .font(.system(size: 16, weight: .semibold))
-                TextField("Weather", text: $viewModel.weatherNote)
-                    .textFieldStyle(.plain)
-                    .padding(12)
-                    .background(WorkbenchTheme.pageBackground)
-                    .clipShape(RoundedRectangle(cornerRadius: 12))
-                TextField("Tide", text: $viewModel.tideNote)
-                    .textFieldStyle(.plain)
-                    .padding(12)
-                    .background(WorkbenchTheme.pageBackground)
-                    .clipShape(RoundedRectangle(cornerRadius: 12))
-                TextField("Notes", text: $viewModel.notes, axis: .vertical)
-                    .lineLimit(3...5)
-                    .textFieldStyle(.plain)
-                    .padding(12)
-                    .background(WorkbenchTheme.pageBackground)
-                    .clipShape(RoundedRectangle(cornerRadius: 12))
+            if let trip = viewModel.trip {
+                WeatherConditionsSection(
+                    weather: viewModel.weatherEditor,
+                    tripID: trip.id,
+                    tripEndedAt: trip.endedAt,
+                    onChooseLocation: { viewModel.chooseWeatherLocation() },
+                    onUseCurrentLocation: { viewModel.useCurrentLocationForWeather() }
+                )
             }
-            .padding(16)
-            .background(WorkbenchTheme.surface)
-            .clipShape(RoundedRectangle(cornerRadius: 18))
-            .foregroundStyle(WorkbenchTheme.ink)
+
+            reviewNotesCard
+
+            if let message = viewModel.errorMessage {
+                Text(message)
+                    .font(.system(size: 13))
+                    .foregroundStyle(.red)
+            }
 
             Button {
-                viewModel.saveAndViewRecap()
+                withAnimation(.easeInOut(duration: 0.32)) {
+                    viewModel.saveAndViewRecap()
+                }
             } label: {
-                Text("Save & View Recap")
+                Text("Save Trip")
                     .font(.system(size: 17, weight: .semibold))
                     .foregroundStyle(WorkbenchTheme.ink)
                     .frame(maxWidth: .infinity)
                     .padding(.vertical, 16)
                     .background(WorkbenchTheme.mint)
-                    .clipShape(RoundedRectangle(cornerRadius: 16))
+                    .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
             }
 
             Button("Keep Fishing") {
-                viewModel.keepFishing()
+                showKeepFishingConfirm = true
             }
             .font(.system(size: 15, weight: .medium))
             .foregroundStyle(WorkbenchTheme.secondary)
             .frame(maxWidth: .infinity)
+
+            Button("Discard Trip") {
+                showAbandonConfirm = true
+            }
+            .font(.system(size: 15, weight: .semibold))
+            .foregroundStyle(Color.red.opacity(0.85))
+            .frame(maxWidth: .infinity)
+            .padding(.vertical, 14)
+            .background(Color.red.opacity(0.08))
+            .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
         }
     }
 
-    private func reviewStat(_ title: String, _ value: String) -> some View {
-        HStack {
-            Text(title).foregroundStyle(WorkbenchTheme.secondary)
-            Spacer()
-            Text(value).fontWeight(.semibold).foregroundStyle(WorkbenchTheme.ink)
+    private var reviewHeader: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text("REVIEW")
+                .font(.system(size: 11, weight: .bold))
+                .tracking(1.2)
+                .foregroundStyle(WorkbenchTheme.mint)
+
+            HStack(alignment: .center, spacing: 8) {
+                Button {
+                    showKeepFishingConfirm = true
+                } label: {
+                    Image(systemName: "chevron.backward")
+                        .font(.system(size: 18, weight: .semibold))
+                        .foregroundStyle(WorkbenchTheme.ink)
+                        .frame(width: 28, height: 28)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Back")
+
+                Text("Review Trip")
+                    .font(.system(size: 28, weight: .bold, design: .serif))
+                    .foregroundStyle(WorkbenchTheme.ink)
+
+                Spacer(minLength: 0)
+            }
+
+            if let trip = viewModel.trip {
+                HStack(spacing: 8) {
+                    reviewMetaPill(
+                        icon: .reviewTimer,
+                        text: tripTimeRangeText(start: trip.startedAt, end: trip.endedAt ?? Date())
+                    )
+                    reviewMetaPill(icon: .mapPin, text: viewModel.spotTitle)
+                }
+            }
         }
-        .font(.system(size: 15))
+    }
+
+    private func tripTimeRangeText(start: Date, end: Date) -> String {
+        "\(timeString(start)) – \(timeString(end))"
+    }
+
+    private func reviewMetaPill(icon: WorkbenchAssetIcon, text: String) -> some View {
+        HStack(spacing: 6) {
+            WorkbenchIcon(icon: icon, size: 12, color: WorkbenchTheme.deepSea)
+            Text(text)
+                .font(.system(size: 12, weight: .medium))
+                .foregroundStyle(WorkbenchTheme.ink)
+                .lineLimit(1)
+        }
+        .padding(.horizontal, 10)
+        .padding(.vertical, 7)
+        .background(WorkbenchTheme.surface)
+        .clipShape(Capsule())
+    }
+
+    private func reviewMetricTile(icon: WorkbenchAssetIcon, title: String, value: String) -> some View {
+        VStack(alignment: .leading, spacing: 12) {
+            ZStack {
+                RoundedRectangle(cornerRadius: 12, style: .continuous)
+                    .fill(WorkbenchTheme.mint.opacity(0.2))
+                    .frame(width: 36, height: 36)
+                WorkbenchIcon(icon: icon, size: 18, color: WorkbenchTheme.deepSea)
+            }
+            Text(title)
+                .font(.system(size: 12, weight: .medium))
+                .foregroundStyle(WorkbenchTheme.secondary)
+            Text(value)
+                .font(.system(size: 20, weight: .semibold, design: .rounded))
+                .foregroundStyle(WorkbenchTheme.ink)
+                .lineLimit(1)
+                .minimumScaleFactor(0.7)
+        }
+        .padding(14)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(WorkbenchTheme.surface)
+        .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
+        .shadow(color: .black.opacity(0.03), radius: 8, y: 2)
+        .contentShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
+    }
+
+    private var reviewNotesCard: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack(spacing: 8) {
+                WorkbenchIcon(icon: .weatherNotes, size: 16, color: WorkbenchTheme.deepSea)
+                Text("Notes")
+                    .font(.system(size: 16, weight: .semibold, design: .serif))
+                    .foregroundStyle(WorkbenchTheme.ink)
+            }
+
+            HStack(spacing: 10) {
+                WorkbenchIcon(icon: .weatherTide, size: 16, color: WorkbenchTheme.deepSea)
+                TextField("Tide", text: $viewModel.tideNote)
+                    .textFieldStyle(.plain)
+            }
+            .padding(12)
+            .background(WorkbenchTheme.pageBackground)
+            .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+
+            TextField("Trip notes", text: $viewModel.notes, axis: .vertical)
+                .lineLimit(3...5)
+                .textFieldStyle(.plain)
+                .padding(12)
+                .background(WorkbenchTheme.pageBackground)
+                .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+        }
+        .padding(16)
+        .background(WorkbenchTheme.surface)
+        .clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
+        .foregroundStyle(WorkbenchTheme.ink)
+        .shadow(color: .black.opacity(0.03), radius: 8, y: 2)
     }
 
     // MARK: - Completed
@@ -680,6 +1063,36 @@ struct WorkbenchView: View {
 
                 if let trip = viewModel.completedTrip {
                     completedLureTimeline(trip)
+                }
+
+                if let snapshot = viewModel.completedWeatherSnapshot,
+                   snapshot.confirmedData != .empty || snapshot.provider != .none {
+                    VStack(alignment: .leading, spacing: 8) {
+                        HStack {
+                            Text("Weather Conditions")
+                                .font(.system(size: 16, weight: .semibold))
+                            Spacer()
+                            Text(snapshot.dataOriginLabel)
+                                .font(.system(size: 11, weight: .bold))
+                                .foregroundStyle(WorkbenchTheme.deepSea)
+                                .padding(.horizontal, 8)
+                                .padding(.vertical, 4)
+                                .background(WorkbenchTheme.mint.opacity(0.25))
+                                .clipShape(Capsule())
+                        }
+                        if let condition = snapshot.confirmedData.condition {
+                            Text(condition)
+                                .font(.system(size: 14))
+                                .foregroundStyle(WorkbenchTheme.ink)
+                        }
+                        Text("End-of-trip snapshot · saved values are not re-fetched.")
+                            .font(.system(size: 12))
+                            .foregroundStyle(WorkbenchTheme.secondary)
+                    }
+                    .padding(16)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .background(WorkbenchTheme.surface)
+                    .clipShape(RoundedRectangle(cornerRadius: 18))
                 }
 
                 VStack(alignment: .leading, spacing: 12) {
@@ -726,7 +1139,9 @@ struct WorkbenchView: View {
             }
 
             Button {
-                viewModel.finishCompleted()
+                withAnimation(.easeInOut(duration: 0.32)) {
+                    viewModel.finishCompleted()
+                }
             } label: {
                 Text("Done")
                     .font(.system(size: 17, weight: .semibold))

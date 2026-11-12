@@ -1,3 +1,4 @@
+import CoreLocation
 import Foundation
 
 struct FishingSpotRecord: Codable, Equatable, Identifiable, Hashable {
@@ -31,6 +32,15 @@ struct FishingSpotRecord: Codable, Equatable, Identifiable, Hashable {
         self.latitude = latitude
         self.longitude = longitude
         self.address = address
+    }
+
+    var coordinate: CLLocationCoordinate2D? {
+        guard let latitude, let longitude else { return nil }
+        return CLLocationCoordinate2D(latitude: latitude, longitude: longitude)
+    }
+
+    var hasCoordinate: Bool {
+        coordinate != nil
     }
 }
 

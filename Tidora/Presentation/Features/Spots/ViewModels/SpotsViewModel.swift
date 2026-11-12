@@ -1,39 +1,177 @@
+import CoreLocation
 import Foundation
+import MapKit
 import Observation
+import SwiftUI
+
+enum SpotsDisplayMode: Equatable {
+    case map
+    case list
+}
+
+struct TripMapMarker: Identifiable, Equatable {
+    let id: String
+    let trip: TripSession
+    let coordinate: CLLocationCoordinate2D
+    let title: String
+    let catchCount: Int
+    let activeSeconds: TimeInterval
+
+    static func == (lhs: TripMapMarker, rhs: TripMapMarker) -> Bool {
+        lhs.id == rhs.id
+    }
+}
 
 @Observable
 @MainActor
 final class SpotsViewModel {
-    private(set) var phase: ScreenPhase<[FishingSpotRecord]> = .idle
-    private(set) var tripCounts: [String: Int] = [:]
+    private(set) var completedTrips: [TripSession] = []
+    private(set) var displayMode: SpotsDisplayMode = .map
+    private(set) var selectedTripID: String?
+    private(set) var errorMessage: String?
 
-    private let catalog: FishingCatalogPort
+    var cameraPosition: MapCameraPosition = .region(
+        MKCoordinateRegion(
+            center: CLLocationCoordinate2D(latitude: 30.2642, longitude: -97.7488),
+            span: MKCoordinateSpan(latitudeDelta: 0.12, longitudeDelta: 0.12)
+        )
+    )
+
     private let tripStore: TripSessionPort
+    private let weatherSnapshotStore: WeatherSnapshotPort
+    private let locationManager = CLLocationManager()
 
-    init(catalog: FishingCatalogPort, tripStore: TripSessionPort) {
-        self.catalog = catalog
+    init(
+        catalog: FishingCatalogPort,
+        tripStore: TripSessionPort,
+        weatherSnapshotStore: WeatherSnapshotPort
+    ) {
         self.tripStore = tripStore
+        self.weatherSnapshotStore = weatherSnapshotStore
+        _ = catalog
+    }
+
+    func weatherSnapshot(for tripID: String) -> WeatherSnapshotPayload? {
+        try? weatherSnapshotStore.loadSnapshot(tripID: tripID)
+    }
+
+    var selectedTrip: TripSession? {
+        guard let selectedTripID else { return nil }
+        return completedTrips.first { $0.id == selectedTripID }
+    }
+
+    var mapMarkers: [TripMapMarker] {
+        completedTrips.compactMap { trip in
+            guard let coordinate = trip.spot?.coordinate else { return nil }
+            let recap = TripTimelineCalculator.makeRecap(trip: trip)
+            return TripMapMarker(
+                id: trip.id,
+                trip: trip,
+                coordinate: coordinate,
+                title: trip.spot?.name ?? "Trip",
+                catchCount: recap.catchCount,
+                activeSeconds: recap.effectiveFishingSeconds
+            )
+        }
+    }
+
+    var showDetailCard: Bool {
+        displayMode == .map && selectedTrip != nil
+    }
+
+    var showEmptyGuide: Bool {
+        displayMode == .map && mapMarkers.isEmpty && selectedTrip == nil
     }
 
     func onAppear() {
         refresh()
+        requestLocationIfNeeded()
     }
 
     func refresh() {
-        phase = .loading
         do {
-            let spots = try catalog.loadSpots()
-            let trips = try tripStore.loadCompletedTrips()
-            var counts: [String: Int] = [:]
-            for trip in trips {
-                if let spotID = trip.spot?.id {
-                    counts[spotID, default: 0] += 1
-                }
+            completedTrips = try tripStore.loadCompletedTrips().sorted { $0.startedAt > $1.startedAt }
+            errorMessage = nil
+            if let selectedTripID, !completedTrips.contains(where: { $0.id == selectedTripID }) {
+                self.selectedTripID = nil
             }
-            tripCounts = counts
-            phase = spots.isEmpty ? .empty : .ready(spots)
+            fitMapToMarkersIfNeeded()
         } catch {
-            phase = .failed(error.localizedDescription)
+            errorMessage = error.localizedDescription
+        }
+    }
+
+    func showMap() {
+        displayMode = .map
+    }
+
+    func showList() {
+        displayMode = .list
+        clearSelection()
+    }
+
+    func selectTrip(_ trip: TripSession) {
+        selectedTripID = trip.id
+        displayMode = .map
+        if let coordinate = trip.spot?.coordinate {
+            moveCamera(to: coordinate, span: 0.04, animated: true)
+        }
+    }
+
+    func clearSelection() {
+        selectedTripID = nil
+    }
+
+    func recenterOnUser() {
+        switch locationManager.authorizationStatus {
+        case .authorizedAlways, .authorizedWhenInUse:
+            if let location = locationManager.location {
+                moveCamera(to: location.coordinate, span: 0.05, animated: true)
+            } else {
+                locationManager.requestLocation()
+            }
+        case .notDetermined:
+            locationManager.requestWhenInUseAuthorization()
+        default:
+            break
+        }
+    }
+
+    private func requestLocationIfNeeded() {
+        locationManager.desiredAccuracy = kCLLocationAccuracyHundredMeters
+        if locationManager.authorizationStatus == .notDetermined {
+            locationManager.requestWhenInUseAuthorization()
+        }
+    }
+
+    private func fitMapToMarkersIfNeeded() {
+        guard selectedTripID == nil else { return }
+        let coordinates = mapMarkers.map(\.coordinate)
+        guard !coordinates.isEmpty else { return }
+        if coordinates.count == 1, let only = coordinates.first {
+            moveCamera(to: only, span: 0.06, animated: false)
+            return
+        }
+        var rect = MKMapRect.null
+        for coordinate in coordinates {
+            let point = MKMapPoint(coordinate)
+            rect = rect.union(MKMapRect(origin: point, size: MKMapSize(width: 0, height: 0)))
+        }
+        let padded = rect.insetBy(dx: -max(rect.size.width * 0.3, 800), dy: -max(rect.size.height * 0.3, 800))
+        cameraPosition = .region(MKCoordinateRegion(padded))
+    }
+
+    private func moveCamera(to coordinate: CLLocationCoordinate2D, span: Double, animated: Bool) {
+        let region = MKCoordinateRegion(
+            center: coordinate,
+            span: MKCoordinateSpan(latitudeDelta: span, longitudeDelta: span)
+        )
+        if animated {
+            withAnimation(.easeInOut(duration: 0.3)) {
+                cameraPosition = .region(region)
+            }
+        } else {
+            cameraPosition = .region(region)
         }
     }
 }

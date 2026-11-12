@@ -30,11 +30,11 @@ struct SpotPickerSheet: View {
                         }
                     }
                 } footer: {
-                    Text("You can pick a saved spot, create one, or drop a pin on Apple Maps.")
+                    Text("Use a saved spot or drop a pin on Apple Maps. Create new spots in Spots.")
                 }
 
-                Section("Saved Spots") {
-                    ForEach(viewModel.spots) { spot in
+                if let spot = viewModel.latestSavedSpot {
+                    Section("Saved Spot") {
                         Button {
                             viewModel.selectSpot(spot)
                         } label: {
@@ -54,14 +54,6 @@ struct SpotPickerSheet: View {
                             }
                         }
                     }
-                }
-
-                Section("Create Spot") {
-                    TextField("New spot name", text: $viewModel.newSpotName)
-                    Button("Add Spot") {
-                        viewModel.createSpotAndSelect()
-                    }
-                    .disabled(viewModel.newSpotName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                 }
             }
             .scrollContentBackground(.hidden)

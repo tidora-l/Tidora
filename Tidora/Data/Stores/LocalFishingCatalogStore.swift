@@ -30,6 +30,12 @@ final class LocalFishingCatalogStore: FishingCatalogPort {
         try jsonStore.write(spots, to: spotsFile)
     }
 
+    func deleteSpot(id: String) throws {
+        var spots = try loadSpots()
+        spots.removeAll { $0.id == id }
+        try jsonStore.write(spots, to: spotsFile)
+    }
+
     func loadLures() throws -> [LureRecord] {
         let lures = try jsonStore.read([LureRecord].self, from: luresFile) ?? []
         return lures.sorted { ($0.lastUsedAt ?? .distantPast) > ($1.lastUsedAt ?? .distantPast) }
@@ -58,33 +64,7 @@ final class LocalFishingCatalogStore: FishingCatalogPort {
     private func seedIfNeeded() {
         do {
             if try loadSpots().isEmpty {
-                let seeds = [
-                    FishingSpotRecord(
-                        id: "spot-willow-lake",
-                        name: "Willow Lake",
-                        waterType: "Shore",
-                        region: "North Shore",
-                        note: "Calm morning water along the reed line.",
-                        lastVisitedAt: nil
-                    ),
-                    FishingSpotRecord(
-                        id: "spot-east-pier",
-                        name: "East Pier",
-                        waterType: "Lake",
-                        region: "North Shore",
-                        note: "Morning bite near the rocks.",
-                        lastVisitedAt: nil
-                    ),
-                    FishingSpotRecord(
-                        id: "spot-willow-bend",
-                        name: "Willow Bend",
-                        waterType: "Creek",
-                        region: "West Valley",
-                        note: "Cast upstream of the fallen tree.",
-                        lastVisitedAt: nil
-                    )
-                ]
-                try jsonStore.write(seeds, to: spotsFile)
+                try jsonStore.write([FishingSpotRecord](), to: spotsFile)
             }
 
             if try loadLures().isEmpty {

@@ -97,6 +97,49 @@ enum TripTimelineCalculator {
         return String(format: "%02d:%02d", minutes, secs)
     }
 
+    /// Active fishing intervals between trip start and end, excluding pauses.
+    static func activeIntervals(
+        trip: TripSession,
+        referenceDate: Date = Date()
+    ) -> [(start: Date, end: Date)] {
+        let tripEnd = trip.endedAt ?? referenceDate
+        guard tripEnd > trip.startedAt else { return [] }
+
+        var cursor = trip.startedAt
+        var intervals: [(start: Date, end: Date)] = []
+        let pauses = trip.pauses.sorted { $0.startedAt < $1.startedAt }
+
+        for pause in pauses {
+            let pauseStart = min(max(pause.startedAt, trip.startedAt), tripEnd)
+            let pauseEnd = min(max(pause.endedAt ?? tripEnd, trip.startedAt), tripEnd)
+            if pauseStart > cursor {
+                intervals.append((cursor, pauseStart))
+            }
+            cursor = max(cursor, pauseEnd)
+        }
+
+        if cursor < tripEnd {
+            intervals.append((cursor, tripEnd))
+        }
+        return intervals.filter { $0.end > $0.start }
+    }
+
+    static func pauseIntervals(
+        trip: TripSession,
+        referenceDate: Date = Date()
+    ) -> [(start: Date, end: Date)] {
+        let tripEnd = trip.endedAt ?? referenceDate
+        return trip.pauses
+            .map { pause in
+                (
+                    start: min(max(pause.startedAt, trip.startedAt), tripEnd),
+                    end: min(max(pause.endedAt ?? tripEnd, trip.startedAt), tripEnd)
+                )
+            }
+            .filter { $0.end > $0.start }
+            .sorted { $0.start < $1.start }
+    }
+
     private static func pausedSeconds(
         in pauses: [PauseInterval],
         from start: Date,

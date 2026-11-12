@@ -23,6 +23,17 @@ struct AnglerView: View {
                     .padding(.vertical, 4)
                 }
 
+                Section("Units") {
+                    Picker("Measurement System", selection: Binding(
+                        get: { viewModel.measurementSystem },
+                        set: { viewModel.setMeasurementSystem($0) }
+                    )) {
+                        Text("Metric").tag(MeasurementSystemPreference.metric)
+                        Text("Imperial").tag(MeasurementSystemPreference.imperial)
+                    }
+                    .pickerStyle(.segmented)
+                }
+
                 Section("Service") {
                     serviceRow
                 }

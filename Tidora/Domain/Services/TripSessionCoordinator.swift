@@ -26,11 +26,18 @@ struct StartTripInput {
 }
 
 struct LogCatchInput {
+    var speciesID: String?
     var speciesName: String
     var isUnknownSpecies: Bool
+    var quantity: Int = 1
     var lengthCm: Double?
+    var weightKg: Double?
     var photoAssetName: String?
+    var photoFileName: String?
     var caughtAt: Date
+    var methodName: String?
+    var baitName: String?
+    var baitCategoryID: String?
 }
 
 final class TripSessionCoordinator {
@@ -98,11 +105,16 @@ final class TripSessionCoordinator {
                 waterType: "Unknown",
                 region: "Unspecified",
                 note: nil,
-                lastVisitedAt: input.startedAt
+                lastVisitedAt: input.startedAt,
+                latitude: spot.latitude,
+                longitude: spot.longitude
             )
             if let existing = try catalog.loadSpots().first(where: { $0.id == spot.id }) {
                 record = existing
                 record.lastVisitedAt = input.startedAt
+                record.name = spot.name
+                if let latitude = spot.latitude { record.latitude = latitude }
+                if let longitude = spot.longitude { record.longitude = longitude }
             }
             try catalog.saveSpot(record)
         }
@@ -157,12 +169,19 @@ final class TripSessionCoordinator {
 
         let entry = CatchEntry(
             id: UUID().uuidString,
+            speciesID: input.speciesID,
             speciesName: input.speciesName,
             isUnknownSpecies: input.isUnknownSpecies,
+            quantity: max(1, input.quantity),
             lengthCm: input.lengthCm,
+            weightKg: input.weightKg,
             photoAssetName: input.photoAssetName,
+            photoFileName: input.photoFileName,
             caughtAt: input.caughtAt,
-            lureSegmentID: segmentID
+            lureSegmentID: segmentID,
+            methodName: input.methodName,
+            baitName: input.baitName,
+            baitCategoryID: input.baitCategoryID
         )
         trip.catches.append(entry)
         trip.catches.sort { $0.caughtAt < $1.caughtAt }
@@ -256,10 +275,14 @@ final class TripSessionCoordinator {
 
     func reopenForContinuedFishing(at date: Date = Date()) throws -> TripSession {
         var trip = try requireActiveTrip()
-        guard trip.endedAt != nil else {
+        guard let reviewStartedAt = trip.endedAt else {
             throw TripSessionError.invalidState("Trip is already open")
         }
 
+        // Review / confirmation time is treated as a pause, not effective fishing time.
+        trip.pauses.append(
+            PauseInterval(id: UUID().uuidString, startedAt: reviewStartedAt, endedAt: date)
+        )
         trip.endedAt = nil
         if let index = trip.segments.indices.last {
             let lure = trip.segments[index].lure
@@ -274,6 +297,32 @@ final class TripSessionCoordinator {
         trip.status = .active
         try tripStore.saveActiveTrip(trip)
         return trip
+    }
+
+    func updateActiveTripSpot(_ spot: SpotRef) throws -> TripSession {
+        var trip = try requireActiveTrip()
+        trip.spot = spot
+        try tripStore.saveActiveTrip(trip)
+        return trip
+    }
+
+    func updateActiveTripMethod(_ methodName: String) throws -> TripSession {
+        var trip = try requireActiveTrip()
+        guard trip.status == .active || trip.status == .paused else {
+            throw TripSessionError.invalidState("Trip is not live")
+        }
+        let trimmed = methodName.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else {
+            throw TripSessionError.invalidState("Method is required")
+        }
+        trip.methodName = trimmed
+        catalog.saveLastMethodName(trimmed)
+        try tripStore.saveActiveTrip(trip)
+        return trip
+    }
+
+    func discardActiveTrip() throws {
+        try tripStore.saveActiveTrip(nil)
     }
 
     private func requireActiveTrip() throws -> TripSession {
