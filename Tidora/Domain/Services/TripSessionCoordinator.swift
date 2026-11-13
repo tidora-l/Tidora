@@ -69,6 +69,12 @@ final class TripSessionCoordinator {
             endedAt: nil,
             note: input.baitNote
         )
+        let methodSegment = MethodSegment(
+            id: UUID().uuidString,
+            methodName: input.methodName,
+            startedAt: input.startedAt,
+            endedAt: nil
+        )
 
         let trip = TripSession(
             id: UUID().uuidString,
@@ -78,6 +84,7 @@ final class TripSessionCoordinator {
             startedAt: input.startedAt,
             endedAt: nil,
             segments: [segment],
+            methodSegments: [methodSegment],
             pauses: [],
             catches: [],
             weatherNote: nil,
@@ -238,6 +245,9 @@ final class TripSessionCoordinator {
         if let index = trip.segments.lastIndex(where: { $0.endedAt == nil }) {
             trip.segments[index].endedAt = date
         }
+        if let index = trip.methodSegments.lastIndex(where: { $0.endedAt == nil }) {
+            trip.methodSegments[index].endedAt = date
+        }
         try tripStore.saveActiveTrip(trip)
         return trip
     }
@@ -294,6 +304,30 @@ final class TripSessionCoordinator {
                 trip.segments[index].endedAt = nil
             }
         }
+        if trip.methodSegments.isEmpty {
+            trip.methodSegments = [
+                MethodSegment(
+                    id: UUID().uuidString,
+                    methodName: trip.methodName,
+                    startedAt: date,
+                    endedAt: nil
+                )
+            ]
+        } else if let index = trip.methodSegments.indices.last {
+            let methodName = trip.methodSegments[index].methodName
+            if trip.methodSegments[index].endedAt != nil {
+                trip.methodSegments.append(
+                    MethodSegment(
+                        id: UUID().uuidString,
+                        methodName: methodName,
+                        startedAt: date,
+                        endedAt: nil
+                    )
+                )
+            } else {
+                trip.methodSegments[index].endedAt = nil
+            }
+        }
         trip.status = .active
         try tripStore.saveActiveTrip(trip)
         return trip
@@ -306,7 +340,7 @@ final class TripSessionCoordinator {
         return trip
     }
 
-    func updateActiveTripMethod(_ methodName: String) throws -> TripSession {
+    func updateActiveTripMethod(_ methodName: String, at date: Date = Date()) throws -> TripSession {
         var trip = try requireActiveTrip()
         guard trip.status == .active || trip.status == .paused else {
             throw TripSessionError.invalidState("Trip is not live")
@@ -315,6 +349,37 @@ final class TripSessionCoordinator {
         guard !trimmed.isEmpty else {
             throw TripSessionError.invalidState("Method is required")
         }
+
+        // Ensure legacy trips gain a timed method timeline before switching.
+        if trip.methodSegments.isEmpty {
+            trip.methodSegments = [
+                MethodSegment(
+                    id: UUID().uuidString,
+                    methodName: trip.methodName,
+                    startedAt: trip.startedAt,
+                    endedAt: nil
+                )
+            ]
+        }
+
+        if let index = trip.methodSegments.lastIndex(where: { $0.endedAt == nil }) {
+            if trip.methodSegments[index].methodName == trimmed {
+                trip.methodName = trimmed
+                catalog.saveLastMethodName(trimmed)
+                try tripStore.saveActiveTrip(trip)
+                return trip
+            }
+            trip.methodSegments[index].endedAt = date
+        }
+
+        trip.methodSegments.append(
+            MethodSegment(
+                id: UUID().uuidString,
+                methodName: trimmed,
+                startedAt: date,
+                endedAt: nil
+            )
+        )
         trip.methodName = trimmed
         catalog.saveLastMethodName(trimmed)
         try tripStore.saveActiveTrip(trip)

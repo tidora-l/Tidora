@@ -13,6 +13,7 @@ final class URLSessionAPIClient: APIClient {
     private let baseURL: URL
     private weak var tokenProvider: AccessTokenProviding?
     private let decoder: JSONDecoder
+    var onUnauthorized: (() -> Void)?
 
     init(
         baseURL: URL = AppEnvironment.apiBaseURL,
@@ -55,11 +56,16 @@ final class URLSessionAPIClient: APIClient {
             }
 
             if httpResponse.statusCode == 401 {
+                onUnauthorized?()
                 throw NetworkError.unauthorized
             }
 
             guard (200...299).contains(httpResponse.statusCode) else {
                 if let envelope = try? decoder.decode(APIErrorEnvelope.self, from: data) {
+                    let details = envelope.error?.details?.trimmingCharacters(in: .whitespacesAndNewlines)
+                    if let details, !details.isEmpty, details != envelope.message {
+                        throw NetworkError.serverMessage("\(envelope.message): \(details)")
+                    }
                     throw NetworkError.serverMessage(envelope.message)
                 }
                 throw NetworkError.httpStatus(httpResponse.statusCode)
@@ -105,4 +111,10 @@ final class URLSessionAPIClient: APIClient {
 private struct APIErrorEnvelope: Decodable {
     let success: Bool
     let message: String
+    let error: APIErrorBody?
+}
+
+private struct APIErrorBody: Decodable {
+    let code: String?
+    let details: String?
 }

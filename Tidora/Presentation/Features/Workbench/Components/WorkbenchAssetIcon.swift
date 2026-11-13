@@ -49,6 +49,7 @@ enum WorkbenchAssetIcon: String {
     case weatherCloudy = "wx_cloudy"
     case weatherUnknown = "wx_unknown"
     case weatherEdit = "wx_edit"
+    case aiRobot = "wb_ai_robot"
 }
 
 struct WorkbenchIcon: View {
@@ -63,6 +64,25 @@ struct WorkbenchIcon: View {
             .scaledToFit()
             .frame(width: size, height: size)
             .foregroundStyle(color)
+    }
+}
+
+struct FishingMethodIcon: View {
+    var method: FishingMethodOption?
+    var size: CGFloat = 28
+
+    var body: some View {
+        Group {
+            if let method {
+                Image(method.assetName)
+                    .resizable()
+                    .renderingMode(.original)
+                    .scaledToFit()
+            } else {
+                WorkbenchIcon(icon: .method, size: size * 0.55, color: WorkbenchTheme.deepSea)
+            }
+        }
+        .frame(width: size, height: size)
     }
 }
 

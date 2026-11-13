@@ -29,6 +29,7 @@ private struct UsageSlice: Identifiable, Equatable {
     let catchCount: Int
     let color: Color
     let baitCategory: BaitCategory?
+    let methodOption: FishingMethodOption?
     var percent: Double
 }
 
@@ -41,6 +42,7 @@ private struct UsageSegmentRow: Identifiable, Equatable {
     let catchCount: Int
     let color: Color
     let baitCategory: BaitCategory?
+    let methodOption: FishingMethodOption?
 }
 
 struct ReviewBaitUsageCard: View {
@@ -112,6 +114,7 @@ struct ReviewBaitUsageCard: View {
                 catchCount: item.catches,
                 color: palette[index % palette.count],
                 baitCategory: item.lure.category,
+                methodOption: nil,
                 percent: totalSeconds > 0 ? item.seconds / totalSeconds : 0
             )
         }
@@ -134,47 +137,74 @@ struct ReviewBaitUsageCard: View {
                 seconds: seconds,
                 catchCount: TripTimelineCalculator.catchCount(for: segment.id, in: trip),
                 color: colorByID[segment.lure.id] ?? palette[index % palette.count],
-                baitCategory: segment.lure.category
+                baitCategory: segment.lure.category,
+                methodOption: nil
             )
         }
         .sorted { $0.startedAt < $1.startedAt }
     }
 
     private var methodSlices: [UsageSlice] {
-        let seconds = TripTimelineCalculator.effectiveFishingSeconds(
-            trip: trip,
-            referenceDate: referenceDate
-        )
-        return [
-            UsageSlice(
-                id: "method.\(trip.methodName)",
-                title: trip.methodName,
-                seconds: seconds,
-                catchCount: trip.catches.count,
-                color: palette[0],
-                baitCategory: nil,
-                percent: 1
+        var totals: [String: (name: String, seconds: TimeInterval, catches: Int)] = [:]
+        for segment in trip.resolvedMethodSegments {
+            let seconds = TripTimelineCalculator.methodSegmentEffectiveSeconds(
+                segment: segment,
+                pauses: trip.pauses,
+                referenceDate: referenceDate
             )
-        ]
+            let catches = TripTimelineCalculator.catchCount(
+                forMethodSegment: segment,
+                in: trip,
+                referenceDate: referenceDate
+            )
+            var current = totals[segment.methodName] ?? (segment.methodName, 0, 0)
+            current.seconds += seconds
+            current.catches += catches
+            totals[segment.methodName] = current
+        }
+
+        let ordered = totals.values.sorted { $0.seconds > $1.seconds }
+        let totalSeconds = ordered.reduce(0) { $0 + $1.seconds }
+        return ordered.enumerated().map { index, item in
+            UsageSlice(
+                id: "method.\(item.name)",
+                title: item.name,
+                seconds: item.seconds,
+                catchCount: item.catches,
+                color: palette[index % palette.count],
+                baitCategory: nil,
+                methodOption: FishingMethodOption.option(named: item.name),
+                percent: totalSeconds > 0 ? item.seconds / totalSeconds : 0
+            )
+        }
     }
 
     private var methodRows: [UsageSegmentRow] {
-        let end = trip.endedAt ?? referenceDate
-        return [
-            UsageSegmentRow(
-                id: "method.row.\(trip.id)",
-                title: trip.methodName,
-                startedAt: trip.startedAt,
+        let colorByName = Dictionary(uniqueKeysWithValues: methodSlices.map { ($0.title, $0.color) })
+        return trip.resolvedMethodSegments.enumerated().map { index, segment in
+            let end = segment.endedAt ?? referenceDate
+            let seconds = TripTimelineCalculator.methodSegmentEffectiveSeconds(
+                segment: segment,
+                pauses: trip.pauses,
+                referenceDate: referenceDate
+            )
+            return UsageSegmentRow(
+                id: segment.id,
+                title: segment.methodName,
+                startedAt: segment.startedAt,
                 endedAt: end,
-                seconds: TripTimelineCalculator.effectiveFishingSeconds(
-                    trip: trip,
+                seconds: seconds,
+                catchCount: TripTimelineCalculator.catchCount(
+                    forMethodSegment: segment,
+                    in: trip,
                     referenceDate: referenceDate
                 ),
-                catchCount: trip.catches.count,
-                color: palette[0],
-                baitCategory: nil
+                color: colorByName[segment.methodName] ?? palette[index % palette.count],
+                baitCategory: nil,
+                methodOption: FishingMethodOption.option(named: segment.methodName)
             )
-        ]
+        }
+        .sorted { $0.startedAt < $1.startedAt }
     }
 
     var body: some View {
@@ -182,7 +212,7 @@ struct ReviewBaitUsageCard: View {
             header
             modeToggle
 
-            if slices.isEmpty || (category == .bait && trip.segments.isEmpty) {
+            if slices.isEmpty || (category == .bait && trip.segments.isEmpty) || (category == .method && trip.resolvedMethodSegments.isEmpty) {
                 Text(category == .bait ? "No bait segments yet." : "No fishing method recorded.")
                     .font(.system(size: 14))
                     .foregroundStyle(WorkbenchTheme.secondary)
@@ -344,7 +374,7 @@ struct ReviewBaitUsageCard: View {
                             .fill(slice.color)
                             .frame(width: 10, height: 10)
 
-                        leadingIcon(for: slice.baitCategory)
+                        leadingIcon(baitCategory: slice.baitCategory, method: slice.methodOption)
 
                         VStack(alignment: .leading, spacing: 2) {
                             Text(slice.title)
@@ -381,6 +411,8 @@ struct ReviewBaitUsageCard: View {
                             .frame(width: 36, height: 36)
                         if let category = row.baitCategory {
                             BaitCategoryIcon(category: category, size: 16)
+                        } else if let method = row.methodOption {
+                            FishingMethodIcon(method: method, size: 22)
                         } else {
                             WorkbenchIcon(icon: .method, size: 16, color: WorkbenchTheme.deepSea)
                         }
@@ -412,13 +444,15 @@ struct ReviewBaitUsageCard: View {
         }
     }
 
-    private func leadingIcon(for baitCategory: BaitCategory?) -> some View {
+    private func leadingIcon(baitCategory: BaitCategory?, method: FishingMethodOption?) -> some View {
         ZStack {
             Circle()
                 .fill(WorkbenchTheme.pageBackground)
                 .frame(width: 28, height: 28)
             if let baitCategory {
                 BaitCategoryIcon(category: baitCategory, size: 14)
+            } else if let method {
+                FishingMethodIcon(method: method, size: 18)
             } else {
                 WorkbenchIcon(icon: .method, size: 14, color: WorkbenchTheme.deepSea)
             }

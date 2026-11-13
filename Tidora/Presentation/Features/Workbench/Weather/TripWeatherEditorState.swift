@@ -389,7 +389,8 @@ final class TripWeatherEditorState {
             fetchStatus: phase == .fetching ? .failed : status,
             timeMatchStatus: phase == .fetching ? .notApplicable : match,
             attributionText: effectiveProvider == .weatherKit ? attributionText : nil,
-            isDraft: false
+            isDraft: false,
+            updatedAt: Date()
         )
     }
 
@@ -425,7 +426,8 @@ final class TripWeatherEditorState {
             fetchStatus: fetchStatus == .idle ? .draft : (phase == .fetching ? .fetching : fetchStatus),
             timeMatchStatus: timeMatchStatus,
             attributionText: attributionText,
-            isDraft: true
+            isDraft: true,
+            updatedAt: Date()
         )
         try? snapshotStore.upsertSnapshot(payload)
     }

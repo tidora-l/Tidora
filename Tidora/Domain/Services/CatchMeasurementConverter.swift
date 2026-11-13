@@ -52,4 +52,18 @@ enum CatchMeasurementConverter {
     static func weightUnitLabel(system: MeasurementSystemPreference) -> String {
         system == .metric ? "kg" : "lb"
     }
+
+    static func lengthInputText(cm: Double, system: MeasurementSystemPreference) -> String {
+        let value: Double
+        switch system {
+        case .metric:
+            value = cm
+        case .imperial:
+            value = cm / 2.54
+        }
+        if abs(value.rounded() - value) < 0.05 {
+            return String(format: "%.0f", value)
+        }
+        return String(format: "%.1f", value)
+    }
 }

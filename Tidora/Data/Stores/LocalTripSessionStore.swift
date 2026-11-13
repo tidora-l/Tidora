@@ -25,12 +25,18 @@ final class LocalTripSessionStore: TripSessionPort {
         try jsonStore.read([TripSession].self, from: historyFile) ?? []
     }
 
+    func replaceAllCompletedTrips(_ trips: [TripSession]) throws {
+        try jsonStore.write(trips, to: historyFile)
+    }
+
     func upsertCompletedTrip(_ trip: TripSession) throws {
         var trips = try loadCompletedTrips()
-        if let index = trips.firstIndex(where: { $0.id == trip.id }) {
-            trips[index] = trip
+        var next = trip
+        next.updatedAt = Date()
+        if let index = trips.firstIndex(where: { $0.id == next.id }) {
+            trips[index] = next
         } else {
-            trips.insert(trip, at: 0)
+            trips.insert(next, at: 0)
         }
         try jsonStore.write(trips, to: historyFile)
     }

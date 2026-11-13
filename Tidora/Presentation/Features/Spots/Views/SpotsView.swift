@@ -28,7 +28,7 @@ struct SpotsView: View {
         .animation(.easeInOut(duration: 0.32), value: viewModel.displayMode)
         .onAppear { viewModel.onAppear() }
         .sheet(item: $recapTrip) { trip in
-            TripRecapView(
+            SavedTripDetailView(
                 trip: trip,
                 weatherSnapshot: viewModel.weatherSnapshot(for: trip.id)
             )
@@ -83,8 +83,9 @@ struct SpotsView: View {
                         } label: {
                             SpotMapMarker(
                                 isSelected: viewModel.selectedTripID == marker.id,
-                                hasTrips: true,
-                                title: viewModel.selectedTripID == marker.id ? marker.title : nil
+                                title: viewModel.selectedTripID == marker.id ? marker.title : nil,
+                                catchAssetName: SpotsTripVisuals.firstCatchAssetName(for: marker.trip),
+                                catchCount: marker.catchCount
                             )
                         }
                         .buttonStyle(.plain)

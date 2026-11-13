@@ -14,11 +14,17 @@ final class LocalStoriesStore: StoriesPort {
 
     func upsertStory(_ story: FishingStory) throws {
         var stories = try loadStories()
-        if let index = stories.firstIndex(where: { $0.id == story.id }) {
-            stories[index] = story
+        var next = story
+        next.updatedAt = Date()
+        if let index = stories.firstIndex(where: { $0.id == next.id }) {
+            stories[index] = next
         } else {
-            stories.insert(story, at: 0)
+            stories.insert(next, at: 0)
         }
+        try jsonStore.write(stories, to: fileName)
+    }
+
+    func replaceAllStories(_ stories: [FishingStory]) throws {
         try jsonStore.write(stories, to: fileName)
     }
 

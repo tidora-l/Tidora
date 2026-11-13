@@ -22,11 +22,17 @@ final class LocalFishingCatalogStore: FishingCatalogPort {
 
     func saveSpot(_ spot: FishingSpotRecord) throws {
         var spots = try loadSpots()
-        if let index = spots.firstIndex(where: { $0.id == spot.id }) {
-            spots[index] = spot
+        var next = spot
+        next.updatedAt = Date()
+        if let index = spots.firstIndex(where: { $0.id == next.id }) {
+            spots[index] = next
         } else {
-            spots.insert(spot, at: 0)
+            spots.insert(next, at: 0)
         }
+        try jsonStore.write(spots, to: spotsFile)
+    }
+
+    func replaceAllSpots(_ spots: [FishingSpotRecord]) throws {
         try jsonStore.write(spots, to: spotsFile)
     }
 
@@ -43,18 +49,27 @@ final class LocalFishingCatalogStore: FishingCatalogPort {
 
     func rememberLureUsage(_ lure: LureRecord) throws {
         var lures = try loadLures()
-        if let index = lures.firstIndex(where: { $0.id == lure.id }) {
-            lures[index].name = lure.name
-            lures[index].lastUsedAt = lure.lastUsedAt
-            lures[index].categoryID = lure.categoryID ?? lures[index].categoryID
+        var next = lure
+        next.updatedAt = Date()
+        if let index = lures.firstIndex(where: { $0.id == next.id }) {
+            lures[index].name = next.name
+            lures[index].lastUsedAt = next.lastUsedAt
+            lures[index].categoryID = next.categoryID ?? lures[index].categoryID
+            lures[index].updatedAt = next.updatedAt
         } else {
-            lures.insert(lure, at: 0)
+            lures.insert(next, at: 0)
         }
         try jsonStore.write(lures, to: luresFile)
     }
 
+    func replaceAllLures(_ lures: [LureRecord]) throws {
+        try jsonStore.write(lures, to: luresFile)
+    }
+
     func lastMethodName() -> String {
-        preferences.string(forKey: lastMethodKey) ?? FishingMethodOption.lure.rawValue
+        let stored = preferences.string(forKey: lastMethodKey)
+            ?? FishingMethodOption.lureFishing.rawValue
+        return FishingMethodOption.normalizedName(stored)
     }
 
     func saveLastMethodName(_ name: String) {

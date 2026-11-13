@@ -69,6 +69,14 @@ final class PastTripViewModel {
                     endedAt: endedAt
                 )
             ],
+            methodSegments: [
+                MethodSegment(
+                    id: UUID().uuidString,
+                    methodName: methodName,
+                    startedAt: startedAt,
+                    endedAt: endedAt
+                )
+            ],
             pauses: [],
             catches: catches,
             weatherNote: nil,

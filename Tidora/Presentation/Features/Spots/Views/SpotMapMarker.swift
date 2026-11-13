@@ -2,60 +2,93 @@ import SwiftUI
 
 struct SpotMapMarker: View {
     let isSelected: Bool
-    let hasTrips: Bool
     let title: String?
+    /// Catalog illustration for the first catch; `nil` means empty-handed.
+    var catchAssetName: String? = nil
+    var catchCount: Int = 0
+
+    private var pinSize: CGFloat { isSelected ? 52 : 42 }
+    private var hasCatch: Bool { catchAssetName != nil }
 
     var body: some View {
-        VStack(spacing: 4) {
+        VStack(spacing: 6) {
             if isSelected, let title, !title.isEmpty {
                 Text(title)
                     .font(.system(size: 12, weight: .semibold))
                     .foregroundStyle(WorkbenchTheme.ink)
-                    .padding(.horizontal, 8)
-                    .padding(.vertical, 4)
+                    .padding(.horizontal, 10)
+                    .padding(.vertical, 5)
                     .background(WorkbenchTheme.surface)
                     .clipShape(Capsule())
-                    .shadow(color: .black.opacity(0.08), radius: 6, y: 2)
+                    .shadow(color: .black.opacity(0.1), radius: 8, y: 2)
             }
 
-            ZStack {
-                SpotPinShape()
-                    .fill(isSelected ? WorkbenchTheme.mint : WorkbenchTheme.surface)
-                    .frame(width: isSelected ? 36 : 30, height: isSelected ? 42 : 36)
-                    .overlay {
-                        SpotPinShape()
-                            .stroke(
-                                hasTrips ? WorkbenchTheme.deepSea : WorkbenchTheme.deepSea.opacity(0.35),
-                                lineWidth: hasTrips ? 1.6 : 1.2
-                            )
-                    }
-                    .shadow(color: .black.opacity(0.16), radius: isSelected ? 8 : 5, y: 3)
+            VStack(spacing: 0) {
+                ZStack {
+                    Circle()
+                        .fill(WorkbenchTheme.surface)
+                        .frame(width: pinSize, height: pinSize)
+                        .overlay {
+                            Circle()
+                                .strokeBorder(
+                                    hasCatch ? WorkbenchTheme.mint : WorkbenchTheme.deepSea.opacity(0.22),
+                                    lineWidth: isSelected ? 3 : 2
+                                )
+                        }
+                        .shadow(
+                            color: (hasCatch ? WorkbenchTheme.mint : WorkbenchTheme.deepSea)
+                                .opacity(isSelected ? 0.28 : 0.14),
+                            radius: isSelected ? 10 : 6,
+                            y: 3
+                        )
 
-                Image("bait_lures")
-                    .renderingMode(.template)
-                    .resizable()
-                    .scaledToFit()
-                    .frame(width: isSelected ? 16 : 14, height: isSelected ? 16 : 14)
-                    .foregroundStyle(WorkbenchTheme.deepSea)
-                    .offset(y: -2)
+                    if let catchAssetName {
+                        SpeciesIllustrationView(assetName: catchAssetName, size: pinSize * 0.62)
+                    } else {
+                        emptyHandedGlyph
+                    }
+
+                    if catchCount > 1 {
+                        Text(catchCount > 9 ? "9+" : "\(catchCount)")
+                            .font(.system(size: 9, weight: .bold))
+                            .foregroundStyle(WorkbenchTheme.ink)
+                            .padding(.horizontal, 5)
+                            .padding(.vertical, 2)
+                            .background(WorkbenchTheme.mint)
+                            .clipShape(Capsule())
+                            .offset(x: pinSize * 0.34, y: -pinSize * 0.34)
+                    }
+                }
+
+                SpotPinTip()
+                    .fill(hasCatch ? WorkbenchTheme.mint : WorkbenchTheme.deepSea.opacity(0.55))
+                    .frame(width: 12, height: 8)
+                    .offset(y: -1)
             }
         }
         .animation(.easeInOut(duration: 0.18), value: isSelected)
     }
+
+    private var emptyHandedGlyph: some View {
+        ZStack {
+            Circle()
+                .fill(WorkbenchTheme.pageBackground)
+                .frame(width: pinSize * 0.72, height: pinSize * 0.72)
+            WorkbenchIcon(
+                icon: .fish,
+                size: pinSize * 0.34,
+                color: WorkbenchTheme.deepSea.opacity(0.45)
+            )
+        }
+    }
 }
 
-private struct SpotPinShape: Shape {
+private struct SpotPinTip: Shape {
     func path(in rect: CGRect) -> Path {
         var path = Path()
-        let circleDiameter = rect.width
-        let circleRect = CGRect(x: 0, y: 0, width: circleDiameter, height: circleDiameter)
-        path.addEllipse(in: circleRect)
-
-        let tipY = rect.maxY
-        let tipX = rect.midX
-        path.move(to: CGPoint(x: tipX - circleDiameter * 0.22, y: circleDiameter * 0.78))
-        path.addLine(to: CGPoint(x: tipX, y: tipY))
-        path.addLine(to: CGPoint(x: tipX + circleDiameter * 0.22, y: circleDiameter * 0.78))
+        path.move(to: CGPoint(x: rect.minX, y: rect.minY))
+        path.addLine(to: CGPoint(x: rect.midX, y: rect.maxY))
+        path.addLine(to: CGPoint(x: rect.maxX, y: rect.minY))
         path.closeSubpath()
         return path
     }

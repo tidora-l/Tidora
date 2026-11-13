@@ -88,6 +88,25 @@ struct PauseInterval: Codable, Equatable, Identifiable {
     var endedAt: Date?
 }
 
+struct MethodSegment: Codable, Equatable, Identifiable {
+    var id: String
+    var methodName: String
+    var startedAt: Date
+    var endedAt: Date?
+
+    init(
+        id: String,
+        methodName: String,
+        startedAt: Date,
+        endedAt: Date? = nil
+    ) {
+        self.id = id
+        self.methodName = methodName
+        self.startedAt = startedAt
+        self.endedAt = endedAt
+    }
+}
+
 struct CatchEntry: Codable, Equatable, Identifiable {
     var id: String
     var speciesID: String?
@@ -169,6 +188,7 @@ struct TripSession: Codable, Equatable, Identifiable {
     var startedAt: Date
     var endedAt: Date?
     var segments: [LureSegment]
+    var methodSegments: [MethodSegment]
     var pauses: [PauseInterval]
     var catches: [CatchEntry]
     var weatherNote: String?
@@ -176,9 +196,95 @@ struct TripSession: Codable, Equatable, Identifiable {
     var notes: String?
     var isPastTripEntry: Bool
     var hasUnknownLureTiming: Bool
+    var updatedAt: Date
+
+    enum CodingKeys: String, CodingKey {
+        case id, status, spot, methodName, startedAt, endedAt
+        case segments, methodSegments, pauses, catches
+        case weatherNote, tideNote, notes, isPastTripEntry, hasUnknownLureTiming, updatedAt
+    }
+
+    init(
+        id: String,
+        status: TripStatus,
+        spot: SpotRef?,
+        methodName: String,
+        startedAt: Date,
+        endedAt: Date?,
+        segments: [LureSegment],
+        methodSegments: [MethodSegment] = [],
+        pauses: [PauseInterval],
+        catches: [CatchEntry],
+        weatherNote: String?,
+        tideNote: String?,
+        notes: String?,
+        isPastTripEntry: Bool,
+        hasUnknownLureTiming: Bool,
+        updatedAt: Date = Date()
+    ) {
+        self.id = id
+        self.status = status
+        self.spot = spot
+        self.methodName = methodName
+        self.startedAt = startedAt
+        self.endedAt = endedAt
+        self.segments = segments
+        self.methodSegments = methodSegments
+        self.pauses = pauses
+        self.catches = catches
+        self.weatherNote = weatherNote
+        self.tideNote = tideNote
+        self.notes = notes
+        self.isPastTripEntry = isPastTripEntry
+        self.hasUnknownLureTiming = hasUnknownLureTiming
+        self.updatedAt = updatedAt
+    }
+
+    init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        id = try container.decode(String.self, forKey: .id)
+        status = try container.decode(TripStatus.self, forKey: .status)
+        spot = try container.decodeIfPresent(SpotRef.self, forKey: .spot)
+        methodName = try container.decode(String.self, forKey: .methodName)
+        startedAt = try container.decode(Date.self, forKey: .startedAt)
+        endedAt = try container.decodeIfPresent(Date.self, forKey: .endedAt)
+        segments = try container.decodeIfPresent([LureSegment].self, forKey: .segments) ?? []
+        methodSegments = try container.decodeIfPresent([MethodSegment].self, forKey: .methodSegments) ?? []
+        pauses = try container.decodeIfPresent([PauseInterval].self, forKey: .pauses) ?? []
+        catches = try container.decodeIfPresent([CatchEntry].self, forKey: .catches) ?? []
+        weatherNote = try container.decodeIfPresent(String.self, forKey: .weatherNote)
+        tideNote = try container.decodeIfPresent(String.self, forKey: .tideNote)
+        notes = try container.decodeIfPresent(String.self, forKey: .notes)
+        isPastTripEntry = try container.decodeIfPresent(Bool.self, forKey: .isPastTripEntry) ?? false
+        hasUnknownLureTiming = try container.decodeIfPresent(Bool.self, forKey: .hasUnknownLureTiming) ?? false
+        updatedAt = try container.decodeIfPresent(Date.self, forKey: .updatedAt)
+            ?? endedAt
+            ?? startedAt
+    }
 
     var currentSegment: LureSegment? {
         segments.last(where: { $0.endedAt == nil }) ?? segments.last
+    }
+
+    var currentMethodSegment: MethodSegment? {
+        methodSegments.last(where: { $0.endedAt == nil }) ?? methodSegments.last
+    }
+
+    /// Method timeline used for usage charts; synthesizes a single segment for legacy trips.
+    var resolvedMethodSegments: [MethodSegment] {
+        if !methodSegments.isEmpty {
+            return methodSegments
+        }
+        let name = methodName.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !name.isEmpty else { return [] }
+        return [
+            MethodSegment(
+                id: "method.legacy.\(id)",
+                methodName: name,
+                startedAt: startedAt,
+                endedAt: endedAt
+            )
+        ]
     }
 
     var isLive: Bool {

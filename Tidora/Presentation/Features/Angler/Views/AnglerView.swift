@@ -13,14 +13,44 @@ struct AnglerView: View {
                             .clipShape(Circle())
 
                         VStack(alignment: .leading, spacing: 4) {
-                            Text("Angler")
+                            Text(viewModel.accountName)
                                 .font(.headline)
-                            Text("Trip journal & debrief workspace")
-                                .font(.caption)
-                                .foregroundStyle(.secondary)
+                            if viewModel.accountEmail.isEmpty {
+                                Text("Trip journal & debrief workspace")
+                                    .font(.caption)
+                                    .foregroundStyle(.secondary)
+                            } else {
+                                Text(viewModel.accountEmail)
+                                    .font(.caption)
+                                    .foregroundStyle(.secondary)
+                            }
                         }
                     }
                     .padding(.vertical, 4)
+
+                    Button {
+                        viewModel.syncNow()
+                    } label: {
+                        HStack {
+                            Text("Sync Now")
+                            Spacer()
+                            if viewModel.isSyncing {
+                                ProgressView()
+                                    .controlSize(.small)
+                            }
+                        }
+                    }
+                    .disabled(viewModel.isSyncing)
+
+                    if let syncMessage = viewModel.syncMessage {
+                        Text(syncMessage)
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
+
+                    Button("Log Out", role: .destructive) {
+                        viewModel.logout()
+                    }
                 }
 
                 Section("Units") {

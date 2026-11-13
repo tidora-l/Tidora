@@ -1,9 +1,22 @@
 import SwiftUI
 
 struct RootShellView: View {
-    let composition: AppComposition
+    @Bindable var composition: AppComposition
 
     var body: some View {
+        Group {
+            if composition.isAuthenticated {
+                mainTabs
+            } else if let authViewModel = composition.authViewModel {
+                AuthView(viewModel: authViewModel)
+            } else {
+                ProgressView("Loading…")
+            }
+        }
+        .animation(.easeInOut(duration: 0.25), value: composition.isAuthenticated)
+    }
+
+    private var mainTabs: some View {
         TabView {
             WorkbenchView(
                 viewModel: composition.workbenchViewModel,

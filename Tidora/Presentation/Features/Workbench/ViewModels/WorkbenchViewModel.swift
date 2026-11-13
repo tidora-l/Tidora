@@ -1,6 +1,67 @@
 import CoreLocation
 import Foundation
 import Observation
+import UIKit
+
+struct HomepageWeatherSummary: Equatable {
+    var condition: String
+    var temperatureText: String
+    var windText: String?
+    var humidityText: String?
+    var locationLabel: String?
+    var temperatureC: Double?
+    var windSpeedMps: Double?
+    var humidity: Double?
+}
+
+enum FishingChatRole: String, Codable, Equatable {
+    case user
+    case assistant
+}
+
+enum FishingChatMessageKind: String, Codable, Equatable {
+    case tip
+    case message
+}
+
+struct FishingChatMessageItem: Identifiable, Equatable, Codable {
+    let id: String
+    let role: FishingChatRole
+    let content: String
+    let createdAt: Date
+    var updatedAt: Date
+    var kind: FishingChatMessageKind
+
+    init(
+        id: String = UUID().uuidString,
+        role: FishingChatRole,
+        content: String,
+        createdAt: Date = Date(),
+        updatedAt: Date = Date(),
+        kind: FishingChatMessageKind = .message
+    ) {
+        self.id = id
+        self.role = role
+        self.content = content
+        self.createdAt = createdAt
+        self.updatedAt = updatedAt
+        self.kind = kind
+    }
+
+    enum CodingKeys: String, CodingKey {
+        case id, role, content, createdAt, updatedAt, kind
+    }
+
+    init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        id = try container.decode(String.self, forKey: .id)
+        role = try container.decode(FishingChatRole.self, forKey: .role)
+        content = try container.decode(String.self, forKey: .content)
+        createdAt = try container.decodeIfPresent(Date.self, forKey: .createdAt) ?? Date()
+        updatedAt = try container.decodeIfPresent(Date.self, forKey: .updatedAt) ?? createdAt
+        kind = try container.decodeIfPresent(FishingChatMessageKind.self, forKey: .kind) ?? .message
+    }
+}
 
 enum WorkbenchPhase: Equatable {
     case ready
@@ -39,6 +100,7 @@ enum WorkbenchSheet: Identifiable, Equatable {
 enum TimelineEventKind: Equatable {
     case catchLogged
     case lureSwitch
+    case methodSwitch
     case pause
     case resume
 }
@@ -87,6 +149,9 @@ final class WorkbenchViewModel {
     var caughtAt = Date()
     var catchPhotoData: Data?
     var catchPhotoFileName: String?
+    var isAnalyzingCatchPhoto = false
+    var catchPhotoSuggestion: CatchPhotoAnalysisResult?
+    var catchPhotoSuggestionSummary: String?
 
     var weatherNote = ""
     var tideNote = ""
@@ -94,13 +159,33 @@ final class WorkbenchViewModel {
 
     let weatherEditor: TripWeatherEditorState
     private(set) var completedWeatherSnapshot: WeatherSnapshotPayload?
+    private(set) var homepageWeather: HomepageWeatherSummary?
+    private(set) var isLoadingHomepageWeather = false
+    private(set) var homepageFishingTip: String?
+    private(set) var isLoadingHomepageTip = false
+    private(set) var isHomepageTipVisible = false
+    var showFishingChat = false
+    var showStartCountdown = false
+    private(set) var chatMessages: [FishingChatMessageItem] = []
+    var chatDraft = ""
+    private(set) var isSendingChat = false
+    private(set) var chatErrorMessage: String?
 
     private let coordinator: TripSessionCoordinator
     private let catalog: FishingCatalogPort
     private let weatherSnapshotStore: WeatherSnapshotPort
+    private let weatherService: WeatherPort
+    private let fishingAdviceRemote: FishingAdviceRemote
+    private let fishingChatRemote: FishingChatRemote
+    private let aiChatStore: AIChatPort
     private let locationProvider: DeviceLocationProvider
     private var tickerTask: Task<Void, Never>?
     private var toastTask: Task<Void, Never>?
+    private var homepageWeatherTask: Task<Void, Never>?
+    private var homepageTipTask: Task<Void, Never>?
+    private var chatSendTask: Task<Void, Never>?
+    private var didRequestHomepageTipThisLaunch = false
+    private var didSeedHomepageTipInChat = false
     private var isEndingTrip = false
 
     init(
@@ -108,16 +193,51 @@ final class WorkbenchViewModel {
         catalog: FishingCatalogPort,
         weatherEditor: TripWeatherEditorState,
         weatherSnapshotStore: WeatherSnapshotPort,
+        weatherService: WeatherPort,
+        fishingAdviceRemote: FishingAdviceRemote,
+        fishingChatRemote: FishingChatRemote,
+        aiChatStore: AIChatPort,
         locationProvider: DeviceLocationProvider
     ) {
         self.coordinator = coordinator
         self.catalog = catalog
         self.weatherEditor = weatherEditor
         self.weatherSnapshotStore = weatherSnapshotStore
+        self.weatherService = weatherService
+        self.fishingAdviceRemote = fishingAdviceRemote
+        self.fishingChatRemote = fishingChatRemote
+        self.aiChatStore = aiChatStore
         self.locationProvider = locationProvider
-        self.methodName = catalog.lastMethodName()
+        // Require an explicit method choice before each new trip.
+        self.methodName = ""
         reloadCatalog()
         restoreSession()
+        reloadChatHistory()
+    }
+
+    var hasChosenStartMethod: Bool {
+        !methodName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    }
+
+    var hasChosenStartBait: Bool {
+        !selectedLure.isUnrecorded
+    }
+
+    var canStartFishing: Bool {
+        hasChosenStartMethod && hasChosenStartBait
+    }
+
+    var startFishingRequirementHint: String? {
+        switch (hasChosenStartMethod, hasChosenStartBait) {
+        case (false, false):
+            return "Choose a method and bait before starting."
+        case (false, true):
+            return "Choose a fishing method before starting."
+        case (true, false):
+            return "Choose a bait or lure before starting."
+        case (true, true):
+            return nil
+        }
     }
 
     var effectiveSeconds: TimeInterval {
@@ -232,13 +352,155 @@ final class WorkbenchViewModel {
     func onAppear() {
         reloadCatalog()
         restoreSession()
+        reloadChatHistory()
         if phase == .fishing || phase == .paused {
             startTicker()
+        }
+        if phase == .ready {
+            refreshHomepageWeather(requestTip: true)
+        }
+    }
+
+    func reloadChatHistory() {
+        do {
+            chatMessages = try aiChatStore.loadMessages()
+        } catch {
+            AppLogger.error("Failed to load AI chat history: \(error.localizedDescription)")
         }
     }
 
     func onDisappear() {
         stopTicker()
+        // Keep weather/tip tasks alive so the once-per-launch tip can finish
+        // even if the user briefly leaves Workbench.
+        chatSendTask?.cancel()
+    }
+
+    func refreshHomepageWeather(requestTip: Bool = false) {
+        homepageWeatherTask?.cancel()
+        homepageWeatherTask = Task { @MainActor [weak self] in
+            await self?.loadHomepageWeather(requestTip: requestTip)
+        }
+    }
+
+    /// Pull-to-refresh: update board weather only; never request a new AI tip.
+    func refreshHomepageWeatherFromPull() async {
+        homepageWeatherTask?.cancel()
+        await loadHomepageWeather(requestTip: false)
+    }
+
+    func dismissHomepageTip() {
+        homepageTipTask?.cancel()
+        homepageTipTask = nil
+        isHomepageTipVisible = false
+        homepageFishingTip = nil
+        isLoadingHomepageTip = false
+    }
+
+    func openFishingChat() {
+        seedChatWithHomepageTipIfNeeded()
+        chatErrorMessage = nil
+        showFishingChat = true
+    }
+
+    func closeFishingChat() {
+        showFishingChat = false
+        chatErrorMessage = nil
+        UIApplication.shared.sendAction(
+            #selector(UIResponder.resignFirstResponder),
+            to: nil,
+            from: nil,
+            for: nil
+        )
+    }
+
+    func sendChatMessage() {
+        let trimmed = chatDraft.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty, !isSendingChat else { return }
+
+        seedChatWithHomepageTipIfNeeded()
+        chatDraft = ""
+        chatErrorMessage = nil
+        appendAndPersistChatMessage(
+            FishingChatMessageItem(role: .user, content: trimmed, kind: .message)
+        )
+        isSendingChat = true
+
+        let outbound = chatMessages.map {
+            FishingChatMessagePayload(role: $0.role.rawValue, content: $0.content)
+        }
+        let context = makeFishingChatContext()
+
+        chatSendTask?.cancel()
+        chatSendTask = Task { @MainActor [weak self] in
+            guard let self else { return }
+            do {
+                let dto = try await fishingChatRemote.send(
+                    FishingChatRequestPayload(messages: outbound, context: context)
+                )
+                guard !Task.isCancelled else { return }
+                let reply = dto.reply.trimmingCharacters(in: .whitespacesAndNewlines)
+                if !reply.isEmpty {
+                    appendAndPersistChatMessage(
+                        FishingChatMessageItem(role: .assistant, content: reply, kind: .message)
+                    )
+                } else {
+                    AppLogger.error(
+                        "AI chat empty from server. source=\(dto.source ?? "nil") reason=\(dto.reason ?? "nil")"
+                    )
+                    appendAndPersistChatMessage(
+                        FishingChatMessageItem(
+                            role: .assistant,
+                            content: Self.localChatReply(for: trimmed, weather: homepageWeather),
+                            kind: .message
+                        )
+                    )
+                }
+                isSendingChat = false
+            } catch {
+                guard !Task.isCancelled else { return }
+                AppLogger.error("AI chat request failed: \(error.localizedDescription)")
+                appendAndPersistChatMessage(
+                    FishingChatMessageItem(
+                        role: .assistant,
+                        content: Self.localChatReply(for: trimmed, weather: homepageWeather),
+                        kind: .message
+                    )
+                )
+                isSendingChat = false
+            }
+        }
+    }
+
+    private func seedChatWithHomepageTipIfNeeded() {
+        guard !didSeedHomepageTipInChat else { return }
+        let tip = homepageFishingTip?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        guard !tip.isEmpty else { return }
+        didSeedHomepageTipInChat = true
+        appendAndPersistChatMessage(
+            FishingChatMessageItem(role: .assistant, content: tip, kind: .tip)
+        )
+    }
+
+    private func appendAndPersistChatMessage(_ message: FishingChatMessageItem) {
+        chatMessages.append(message)
+        do {
+            try aiChatStore.appendMessage(message)
+        } catch {
+            AppLogger.error("Failed to save AI chat message: \(error.localizedDescription)")
+        }
+    }
+
+    private func makeFishingChatContext() -> FishingChatContextPayload {
+        let trips = (try? coordinator.completedTrips()) ?? []
+        return FishingChatContextBuilder.build(
+            todayWeather: homepageWeather,
+            spots: spots,
+            trips: trips,
+            weatherSnapshot: { [weatherSnapshotStore] tripID in
+                try? weatherSnapshotStore.loadSnapshot(tripID: tripID)
+            }
+        )
     }
 
     func reloadCatalog() {
@@ -307,6 +569,9 @@ final class WorkbenchViewModel {
         caughtAt = Date()
         catchPhotoData = nil
         catchPhotoFileName = nil
+        isAnalyzingCatchPhoto = false
+        catchPhotoSuggestion = nil
+        catchPhotoSuggestionSummary = nil
         errorMessage = nil
         showCollectCatch = true
     }
@@ -322,6 +587,9 @@ final class WorkbenchViewModel {
     func dismissCollectCatch() {
         showCollectCatch = false
         catchPhotoData = nil
+        isAnalyzingCatchPhoto = false
+        catchPhotoSuggestion = nil
+        catchPhotoSuggestionSummary = nil
         errorMessage = nil
     }
 
@@ -348,6 +616,41 @@ final class WorkbenchViewModel {
     func setCatchPhotoData(_ data: Data?) {
         catchPhotoData = data
         catchPhotoFileName = nil
+        if data == nil {
+            isAnalyzingCatchPhoto = false
+            catchPhotoSuggestion = nil
+            catchPhotoSuggestionSummary = nil
+        }
+    }
+
+    func analyzeCatchPhoto(_ image: UIImage, measuredLengthCm: Double?) async {
+        isAnalyzingCatchPhoto = true
+        catchPhotoSuggestion = nil
+        catchPhotoSuggestionSummary = "Analyzing photo with Vision…"
+        errorMessage = nil
+
+        let result = await CatchPhotoVisionAnalyzer.analyze(
+            image: image,
+            measuredLengthCm: measuredLengthCm
+        )
+
+        isAnalyzingCatchPhoto = false
+        catchPhotoSuggestion = result
+        catchPhotoSuggestionSummary = result.summary
+
+        guard result.hasSuggestion else { return }
+
+        if let speciesID = result.speciesID,
+           let species = FishSpeciesCatalog.species(id: speciesID) {
+            selectCatchSpecies(species)
+        }
+
+        if let lengthCm = result.lengthCm {
+            lengthText = CatchMeasurementConverter.lengthInputText(
+                cm: lengthCm,
+                system: measurementSystem
+            )
+        }
     }
 
     var collectCatchBaitLabel: String {
@@ -365,15 +668,20 @@ final class WorkbenchViewModel {
     }
 
     func selectMethod(_ name: String) {
-        methodName = name
-        catalog.saveLastMethodName(name)
+        let normalized = FishingMethodOption.normalizedName(name)
+        methodName = normalized
+        catalog.saveLastMethodName(normalized)
+        if canStartFishing {
+            errorMessage = nil
+        }
     }
 
     func switchMethod(_ name: String) {
+        let normalized = FishingMethodOption.normalizedName(name)
         if phase == .fishing || phase == .paused {
             do {
-                trip = try coordinator.updateActiveTripMethod(name)
-                methodName = name
+                trip = try coordinator.updateActiveTripMethod(normalized)
+                methodName = normalized
                 errorMessage = nil
                 dismissSheet()
             } catch {
@@ -381,18 +689,177 @@ final class WorkbenchViewModel {
             }
             return
         }
-        selectMethod(name)
+        selectMethod(normalized)
         dismissSheet()
     }
 
     func selectSpot(_ spot: FishingSpotRecord?) {
         selectedSpot = spot
         activeSheet = nil
+        if phase == .ready {
+            refreshHomepageWeather()
+        }
     }
 
     func skipSpot() {
         selectedSpot = nil
         activeSheet = nil
+        if phase == .ready {
+            refreshHomepageWeather()
+        }
+    }
+
+    private func loadHomepageWeather(requestTip: Bool) async {
+        isLoadingHomepageWeather = true
+        defer { isLoadingHomepageWeather = false }
+
+        do {
+            let coordinate: CLLocationCoordinate2D
+            let locationLabel: String?
+            // Prefer the current fishing spot only (active trip or ready selection).
+            // Never fall back to a past/saved spot — default to the device location.
+            if let tripSpot = trip?.spot,
+               let latitude = tripSpot.latitude,
+               let longitude = tripSpot.longitude {
+                coordinate = CLLocationCoordinate2D(latitude: latitude, longitude: longitude)
+                locationLabel = tripSpot.name
+            } else if let spot = selectedSpot, let spotCoordinate = spot.coordinate {
+                coordinate = spotCoordinate
+                locationLabel = spot.name
+            } else {
+                coordinate = try await locationProvider.requestCurrentCoordinate()
+                locationLabel = "Near you"
+            }
+
+            let result = try await weatherService.fetchCurrentWeather(
+                for: WeatherFetchRequest(
+                    coordinate: coordinate,
+                    locationName: locationLabel,
+                    tripEndedAt: Date()
+                )
+            )
+            let system = measurementSystem
+            let condition = result.values.condition?.trimmingCharacters(in: .whitespacesAndNewlines)
+            let humidityFraction = result.values.humidity
+            let humidityText: String? = {
+                guard let humidityFraction else { return nil }
+                return "\(Int((humidityFraction * 100).rounded()))%"
+            }()
+            let summary = HomepageWeatherSummary(
+                condition: (condition?.isEmpty == false) ? condition! : "Unknown",
+                temperatureText: WeatherUnitConverter.temperatureDisplay(
+                    celsius: result.values.airTemperatureC,
+                    system: system
+                ) ?? "--",
+                windText: WeatherUnitConverter.windDisplay(
+                    mps: result.values.windSpeedMps,
+                    system: system
+                ),
+                humidityText: humidityText,
+                locationLabel: locationLabel,
+                temperatureC: result.values.airTemperatureC,
+                windSpeedMps: result.values.windSpeedMps,
+                humidity: humidityFraction
+            )
+            homepageWeather = summary
+            if requestTip {
+                requestHomepageTipIfNeeded(for: summary)
+            }
+        } catch {
+            // Keep prior weather if refresh fails; show a quiet fallback only when empty.
+            if homepageWeather == nil {
+                homepageWeather = HomepageWeatherSummary(
+                    condition: "Unavailable",
+                    temperatureText: "--",
+                    windText: nil,
+                    humidityText: nil,
+                    locationLabel: nil,
+                    temperatureC: nil,
+                    windSpeedMps: nil,
+                    humidity: nil
+                )
+            }
+        }
+    }
+
+    private func requestHomepageTipIfNeeded(for weather: HomepageWeatherSummary) {
+        guard !didRequestHomepageTipThisLaunch else { return }
+        guard weather.condition != "Unavailable" else { return }
+        didRequestHomepageTipThisLaunch = true
+        isHomepageTipVisible = true
+        isLoadingHomepageTip = true
+        homepageFishingTip = nil
+
+        homepageTipTask?.cancel()
+        homepageTipTask = Task { @MainActor [weak self] in
+            guard let self else { return }
+            do {
+                let advice = try await fishingAdviceRemote.fetchAdvice(
+                    FishingAdviceRequestPayload(
+                        condition: weather.condition,
+                        temperatureC: weather.temperatureC,
+                        windSpeedMps: weather.windSpeedMps,
+                        humidity: weather.humidity,
+                        locationName: weather.locationLabel
+                    )
+                )
+                guard !Task.isCancelled else { return }
+                let tip = advice.tip.trimmingCharacters(in: .whitespacesAndNewlines)
+                if !tip.isEmpty {
+                    homepageFishingTip = tip
+                } else {
+                    AppLogger.error(
+                        "AI tip empty from server. source=\(advice.source ?? "nil") reason=\(advice.reason ?? "nil")"
+                    )
+                    homepageFishingTip = Self.fallbackHomepageTip(for: weather)
+                }
+                isLoadingHomepageTip = false
+                seedChatWithHomepageTipIfNeeded()
+            } catch {
+                guard !Task.isCancelled else { return }
+                AppLogger.error("AI tip request failed: \(error.localizedDescription)")
+                homepageFishingTip = Self.fallbackHomepageTip(for: weather)
+                isLoadingHomepageTip = false
+                seedChatWithHomepageTipIfNeeded()
+            }
+        }
+    }
+
+    private static func fallbackHomepageTip(for weather: HomepageWeatherSummary) -> String {
+        let text = weather.condition.lowercased()
+        if text.contains("rain") || text.contains("drizzle") || text.contains("storm") {
+            return "Soft rain can wake shore fish. Keep casts short and work deeper edges slowly."
+        }
+        if text.contains("wind") {
+            return "Lean into the windward bank today. Bait fish gather there and predators often follow."
+        }
+        if text.contains("clear") || text.contains("sun") {
+            return "Bright skies favor stealth. Try natural baits near shade lines and deeper drop-offs."
+        }
+        if text.contains("cloud") {
+            return "Cloud cover is a gift. Cover water with confident retrieves and watch for surface activity."
+        }
+        return "Match today’s conditions, fish the edges patiently, and let the water tell you when to slow down."
+    }
+
+    private static func localChatReply(for question: String, weather: HomepageWeatherSummary?) -> String {
+        let q = question.lowercased()
+        if q.contains("spot") || q.contains("where") {
+            return "Start on the nearest structure edge and fan casts until you mark bait or a follow."
+        }
+        if q.contains("bait") || q.contains("lure") {
+            return "Keep one natural bait and one search lure ready. Switch if the first twenty casts stay quiet."
+        }
+        if q.contains("weather") || q.contains("wind") || q.contains("rain") {
+            if let weather {
+                return fallbackHomepageTip(for: weather)
+            }
+            return "Fish the protected bank first, then slide toward moving water if the bite stays soft."
+        }
+        if let weather {
+            return fallbackHomepageTip(for: weather)
+        }
+        return "Slow down, watch for surface clues, and give each spot a patient first pass before moving."
     }
 
     func createSpotAndSelect() {
@@ -419,12 +886,41 @@ final class WorkbenchViewModel {
             selectedSpot = spot
             reloadCatalog()
             activeSheet = nil
+            if phase == .ready {
+                refreshHomepageWeather()
+            }
         } catch {
             errorMessage = error.localizedDescription
         }
     }
 
+    func beginStartFishingCountdown() {
+        guard canStartFishing else {
+            errorMessage = nil
+            showToast(
+                startFishingRequirementHint
+                    ?? "Choose a method and bait before starting."
+            )
+            return
+        }
+        errorMessage = nil
+        showStartCountdown = true
+    }
+
+    func finishStartFishingCountdown() {
+        showStartCountdown = false
+        startFishing()
+    }
+
     func startFishing() {
+        guard canStartFishing else {
+            errorMessage = nil
+            showToast(
+                startFishingRequirementHint
+                    ?? "Choose a method and bait before starting."
+            )
+            return
+        }
         do {
             let spotRef: SpotRef? = {
                 if let selectedSpot {
@@ -475,9 +971,17 @@ final class WorkbenchViewModel {
 
     func applySelectedBaitForReady() {
         do {
-            selectedLure = try resolveSwitchLure()
+            let lure = try resolveSwitchLure()
+            guard !lure.isUnrecorded else {
+                errorMessage = "Choose a bait or lure before starting."
+                return
+            }
+            selectedLure = lure
             selectedBaitNote = resolvedBaitNote() ?? ""
             activeSheet = nil
+            if canStartFishing {
+                errorMessage = nil
+            }
         } catch {
             errorMessage = error.localizedDescription
         }
@@ -486,6 +990,10 @@ final class WorkbenchViewModel {
     func confirmSwitchLure() {
         do {
             let lure = try resolveSwitchLure()
+            guard !lure.isUnrecorded else {
+                showToast("Choose a bait or lure to continue.")
+                return
+            }
             trip = try coordinator.switchLure(to: lure, note: resolvedBaitNote())
             phase = trip?.status == .paused ? .paused : .fishing
             activeSheet = nil
@@ -660,8 +1168,9 @@ final class WorkbenchViewModel {
             completedWeatherSnapshot = weatherPayload
             completedTrip = finished
             trip = nil
-            phase = .completed
             stopTicker()
+            // Saving finishes the trip; reopen from Spots to view boards.
+            finishCompleted()
         } catch {
             errorMessage = error.localizedDescription
         }
@@ -735,8 +1244,10 @@ final class WorkbenchViewModel {
         tideNote = ""
         notes = ""
         weatherEditor.resetForNewReview()
+        resetReadyStartSelections()
         phase = .ready
         reloadCatalog()
+        refreshHomepageWeather()
     }
 
     func abandonReviewTrip() {
@@ -752,18 +1263,29 @@ final class WorkbenchViewModel {
             weatherNote = ""
             tideNote = ""
             notes = ""
+            resetReadyStartSelections()
             phase = .ready
             stopTicker()
             reloadCatalog()
+            refreshHomepageWeather()
         } catch {
             errorMessage = error.localizedDescription
         }
     }
 
+    private func resetReadyStartSelections() {
+        methodName = ""
+        selectedLure = .notRecorded
+        selectedBaitNote = ""
+        errorMessage = nil
+    }
+
     private func prepareBaitPicker(from lure: LureRef) {
         baitUsageNote = ""
         if lure.isUnrecorded {
-            selectNotRecordedBait()
+            // Once a trip requires a bait, never default the picker to "Not Recorded".
+            switchSelectedLure = nil
+            selectedBaitCategory = nil
             return
         }
         switchSelectedLure = lure
@@ -780,7 +1302,7 @@ final class WorkbenchViewModel {
 
     private func resolveSwitchLure() throws -> LureRef {
         if let switchSelectedLure, switchSelectedLure.isUnrecorded {
-            return .notRecorded
+            throw TripSessionError.invalidState("Choose a bait or lure")
         }
         if let category = selectedBaitCategory {
             return category.makeRef()
@@ -791,7 +1313,7 @@ final class WorkbenchViewModel {
             }
             return switchSelectedLure
         }
-        throw TripSessionError.invalidState("Choose a bait / lure group or Not Recorded")
+        throw TripSessionError.invalidState("Choose a bait or lure")
     }
 
     private func showToast(_ message: String, allowsUndo: Bool = false) {
@@ -826,14 +1348,37 @@ final class WorkbenchViewModel {
     static func buildTimeline(from trip: TripSession) -> [TimelineEventItem] {
         var items: [TimelineEventItem] = []
 
-        for (index, segment) in trip.segments.enumerated() where index > 0 {
+        for (index, segment) in trip.segments.enumerated() {
+            let note = segment.note?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+            let detail = note.isEmpty ? segment.lure.name : "\(segment.lure.name) · \(note)"
             items.append(
                 TimelineEventItem(
                     id: "seg-\(segment.id)",
                     kind: .lureSwitch,
                     at: segment.startedAt,
-                    title: "Changed bait / lure",
-                    detail: segment.lure.name
+                    title: index == 0 ? "Started with bait / lure" : "Changed bait / lure",
+                    detail: detail
+                )
+            )
+        }
+
+        for (index, segment) in trip.methodSegments.enumerated() {
+            let detail: String
+            if index == 0 {
+                detail = segment.methodName
+            } else {
+                let previous = trip.methodSegments[index - 1].methodName
+                detail = previous == segment.methodName
+                    ? segment.methodName
+                    : "\(previous) → \(segment.methodName)"
+            }
+            items.append(
+                TimelineEventItem(
+                    id: "method-\(segment.id)",
+                    kind: .methodSwitch,
+                    at: segment.startedAt,
+                    title: index == 0 ? "Started with fishing method" : "Changed fishing method",
+                    detail: detail
                 )
             )
         }

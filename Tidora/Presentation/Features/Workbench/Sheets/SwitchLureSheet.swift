@@ -7,8 +7,6 @@ struct SwitchLureSheet: View {
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: 18) {
-                    notRecordedCard
-
                     if !viewModel.recentUniqueBaits.isEmpty {
                         recentSection
                     }
@@ -36,9 +34,10 @@ struct SwitchLureSheet: View {
                         .foregroundStyle(WorkbenchTheme.ink)
                         .frame(maxWidth: .infinity)
                         .padding(.vertical, 14)
-                        .background(WorkbenchTheme.mint)
+                        .background(WorkbenchTheme.mint.opacity(canConfirmBaitSelection ? 1 : 0.45))
                         .clipShape(RoundedRectangle(cornerRadius: 16))
                 }
+                .disabled(!canConfirmBaitSelection)
                 .padding(.horizontal, 16)
                 .padding(.top, 8)
                 .padding(.bottom, 8)
@@ -54,40 +53,6 @@ struct SwitchLureSheet: View {
         }
         .presentationDetents([.medium, .large])
         .presentationDragIndicator(.visible)
-    }
-
-    private var notRecordedCard: some View {
-        Button {
-            viewModel.selectNotRecordedBait()
-        } label: {
-            HStack(spacing: 12) {
-                Image(systemName: "minus.circle")
-                    .font(.system(size: 20, weight: .medium))
-                    .foregroundStyle(WorkbenchTheme.secondary)
-                    .frame(width: 36, height: 36)
-                    .background(WorkbenchTheme.pageBackground)
-                    .clipShape(RoundedRectangle(cornerRadius: 10))
-
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("Not Recorded")
-                        .font(.system(size: 16, weight: .semibold))
-                        .foregroundStyle(WorkbenchTheme.ink)
-                    Text("Skip bait for now")
-                        .font(.system(size: 13))
-                        .foregroundStyle(WorkbenchTheme.secondary)
-                }
-                Spacer()
-                if viewModel.switchSelectedLure?.isUnrecorded == true {
-                    Image(systemName: "checkmark.circle.fill")
-                        .foregroundStyle(WorkbenchTheme.mint)
-                }
-            }
-            .padding(14)
-            .background(WorkbenchTheme.surface)
-            .clipShape(RoundedRectangle(cornerRadius: 16))
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
     }
 
     private var recentSection: some View {
@@ -222,6 +187,12 @@ struct SwitchLureSheet: View {
                 .font(.system(size: 12))
                 .foregroundStyle(WorkbenchTheme.secondary)
         }
+    }
+
+    private var canConfirmBaitSelection: Bool {
+        if viewModel.switchSelectedLure?.isUnrecorded == true { return false }
+        return viewModel.selectedBaitCategory != nil
+            || (viewModel.switchSelectedLure?.isUnrecorded == false)
     }
 
     private func isRecentSelected(_ ref: LureRef) -> Bool {

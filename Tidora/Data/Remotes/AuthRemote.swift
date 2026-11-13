@@ -1,0 +1,55 @@
+import Foundation
+
+struct AuthCredentialsPayload: Encodable {
+    var email: String
+    var password: String
+}
+
+struct AuthUserDTO: Decodable, Equatable {
+    var id: String
+    var email: String
+    var displayName: String
+}
+
+struct AuthSessionDTO: Decodable {
+    var accessToken: String
+    var user: AuthUserDTO
+}
+
+struct AuthMeDTO: Decodable {
+    var user: AuthUserDTO
+}
+
+final class AuthRemote {
+    private let apiClient: APIClient
+    private let encoder: JSONEncoder
+
+    init(apiClient: APIClient, encoder: JSONEncoder = JSONEncoder()) {
+        self.apiClient = apiClient
+        self.encoder = encoder
+    }
+
+    func register(email: String, password: String) async throws -> AuthSessionDTO {
+        let body = try encoder.encode(
+            AuthCredentialsPayload(email: email, password: password)
+        )
+        let endpoint = APIEndpoint(path: "/api/auth/register", method: .post, body: body)
+        let envelope = try await apiClient.send(endpoint, as: APIEnvelope<AuthSessionDTO>.self)
+        return envelope.data
+    }
+
+    func login(email: String, password: String) async throws -> AuthSessionDTO {
+        let body = try encoder.encode(
+            AuthCredentialsPayload(email: email, password: password)
+        )
+        let endpoint = APIEndpoint(path: "/api/auth/login", method: .post, body: body)
+        let envelope = try await apiClient.send(endpoint, as: APIEnvelope<AuthSessionDTO>.self)
+        return envelope.data
+    }
+
+    func me() async throws -> AuthUserDTO {
+        let endpoint = APIEndpoint(path: "/api/auth/me", method: .get)
+        let envelope = try await apiClient.send(endpoint, as: APIEnvelope<AuthMeDTO>.self)
+        return envelope.data.user
+    }
+}

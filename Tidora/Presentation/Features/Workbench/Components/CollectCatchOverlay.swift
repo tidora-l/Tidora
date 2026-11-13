@@ -1,3 +1,4 @@
+import ARKit
 import PhotosUI
 import SwiftUI
 import UIKit
@@ -48,6 +49,7 @@ struct CollectCatchOverlay: View {
                     VStack(alignment: .leading, spacing: 14) {
                         autoContextRow
                         photoCard
+                        photoAssistCard
                         speciesCard
                         measurementsCard
 
@@ -59,7 +61,7 @@ struct CollectCatchOverlay: View {
                     }
                     .padding(16)
                 }
-                .frame(maxHeight: 440)
+                .frame(maxHeight: 480)
 
                 Divider().overlay(WorkbenchTheme.hairline)
                 footer
@@ -101,13 +103,25 @@ struct CollectCatchOverlay: View {
             )
         }
         .fullScreenCover(isPresented: $showCamera) {
-            CameraCaptureView(
-                onCapture: { image in
-                    applyCapturedImage(image)
-                    showCamera = false
-                },
-                onCancel: { showCamera = false }
-            )
+            Group {
+                if ARWorldTrackingConfiguration.isSupported {
+                    SmartCatchCameraView(
+                        onCapture: { result in
+                            applyCapturedImage(result.image, measuredLengthCm: result.measuredLengthCm)
+                            showCamera = false
+                        },
+                        onCancel: { showCamera = false }
+                    )
+                } else {
+                    CameraCaptureView(
+                        onCapture: { image in
+                            applyCapturedImage(image, measuredLengthCm: nil)
+                            showCamera = false
+                        },
+                        onCancel: { showCamera = false }
+                    )
+                }
+            }
             .ignoresSafeArea()
         }
         .alert("Camera Unavailable", isPresented: $cameraUnavailableAlert) {
@@ -158,9 +172,17 @@ struct CollectCatchOverlay: View {
         HStack(spacing: 0) {
             contextCell(icon: .reviewTimer, text: timeText(viewModel.caughtAt))
             verticalDivider
-            contextCell(icon: .lure, text: viewModel.collectCatchBaitLabel)
+            contextCell(
+                icon: .lure,
+                baitCategory: viewModel.currentLure.category,
+                text: viewModel.collectCatchBaitLabel
+            )
             verticalDivider
-            contextCell(icon: .method, text: viewModel.collectCatchMethodLabel)
+            contextCell(
+                icon: .method,
+                method: FishingMethodOption.option(named: viewModel.collectCatchMethodLabel),
+                text: viewModel.collectCatchMethodLabel
+            )
         }
         .padding(.vertical, 10)
         .padding(.horizontal, 4)
@@ -176,10 +198,18 @@ struct CollectCatchOverlay: View {
 
     private func contextCell(
         icon: WorkbenchAssetIcon,
+        method: FishingMethodOption? = nil,
+        baitCategory: BaitCategory? = nil,
         text: String
     ) -> some View {
         VStack(spacing: 5) {
-            WorkbenchIcon(icon: icon, size: 13, color: WorkbenchTheme.deepSea)
+            if let method {
+                FishingMethodIcon(method: method, size: 18)
+            } else if let baitCategory {
+                BaitCategoryIcon(category: baitCategory, size: 14, color: WorkbenchTheme.deepSea)
+            } else {
+                WorkbenchIcon(icon: icon, size: 13, color: WorkbenchTheme.deepSea)
+            }
             Text(text)
                 .font(.system(size: 11, weight: .semibold))
                 .foregroundStyle(WorkbenchTheme.ink)
@@ -244,6 +274,45 @@ struct CollectCatchOverlay: View {
                 }
                 .padding(10)
             }
+
+            Text("Smart Camera can suggest species and length. You can edit anything after.")
+                .font(.system(size: 11))
+                .foregroundStyle(WorkbenchTheme.secondary)
+        }
+    }
+
+    @ViewBuilder
+    private var photoAssistCard: some View {
+        if viewModel.isAnalyzingCatchPhoto || viewModel.catchPhotoSuggestionSummary != nil {
+            HStack(alignment: .top, spacing: 10) {
+                if viewModel.isAnalyzingCatchPhoto {
+                    ProgressView()
+                        .controlSize(.small)
+                } else {
+                    WorkbenchIcon(icon: .fish, size: 14, color: WorkbenchTheme.deepSea)
+                }
+
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(viewModel.isAnalyzingCatchPhoto ? "Analyzing photo…" : "Photo assist")
+                        .font(.system(size: 12, weight: .semibold))
+                        .foregroundStyle(WorkbenchTheme.ink)
+                    if let summary = viewModel.catchPhotoSuggestionSummary {
+                        Text(summary)
+                            .font(.system(size: 12))
+                            .foregroundStyle(WorkbenchTheme.secondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                    if viewModel.catchPhotoSuggestion?.hasSuggestion == true {
+                        Text("Fields were filled for you — change them anytime.")
+                            .font(.system(size: 11))
+                            .foregroundStyle(WorkbenchTheme.deepSea)
+                    }
+                }
+                Spacer(minLength: 0)
+            }
+            .padding(12)
+            .background(WorkbenchTheme.mint.opacity(0.18))
+            .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
         }
     }
 
@@ -401,18 +470,24 @@ struct CollectCatchOverlay: View {
         VStack(alignment: .leading, spacing: 8) {
             HStack(spacing: 6) {
                 WorkbenchIcon(icon: icon, size: 13, color: WorkbenchTheme.deepSea)
-                Text("\(title) (\(unit))")
+                Text(title)
                     .font(.system(size: 11, weight: .medium))
                     .foregroundStyle(WorkbenchTheme.secondary)
             }
-            TextField("0", text: text)
-                .keyboardType(.decimalPad)
-                .font(.system(size: 17, weight: .semibold, design: .rounded))
-                .foregroundStyle(WorkbenchTheme.ink)
-                .padding(.horizontal, 12)
-                .padding(.vertical, 12)
-                .background(WorkbenchTheme.pageBackground)
-                .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+            HStack(spacing: 8) {
+                TextField("0", text: text)
+                    .keyboardType(.decimalPad)
+                    .font(.system(size: 17, weight: .semibold, design: .rounded))
+                    .foregroundStyle(WorkbenchTheme.ink)
+                Text(unit)
+                    .font(.system(size: 14, weight: .bold, design: .rounded))
+                    .foregroundStyle(WorkbenchTheme.deepSea)
+                    .accessibilityLabel("Unit \(unit)")
+            }
+            .padding(.horizontal, 12)
+            .padding(.vertical, 12)
+            .background(WorkbenchTheme.pageBackground)
+            .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
         }
         .frame(maxWidth: .infinity, alignment: .leading)
     }
@@ -430,6 +505,8 @@ struct CollectCatchOverlay: View {
             Text(title)
                 .font(.system(size: 12, weight: .semibold))
                 .foregroundStyle(WorkbenchTheme.ink)
+                .lineLimit(1)
+                .fixedSize(horizontal: true, vertical: false)
         }
         .padding(.horizontal, 12)
         .padding(.vertical, 8)
@@ -439,6 +516,10 @@ struct CollectCatchOverlay: View {
     }
 
     private func openCamera() {
+        if ARWorldTrackingConfiguration.isSupported {
+            showCamera = true
+            return
+        }
         guard UIImagePickerController.isSourceTypeAvailable(.camera) else {
             cameraUnavailableAlert = true
             return
@@ -446,11 +527,14 @@ struct CollectCatchOverlay: View {
         showCamera = true
     }
 
-    private func applyCapturedImage(_ image: UIImage) {
+    private func applyCapturedImage(_ image: UIImage, measuredLengthCm: Double?) {
         let compressed = compressJPEG(image) ?? image.jpegData(compressionQuality: 0.82)
         previewImage = image
         viewModel.setCatchPhotoData(compressed)
         photoItem = nil
+        Task {
+            await viewModel.analyzeCatchPhoto(image, measuredLengthCm: measuredLengthCm)
+        }
     }
 
     private func timeText(_ date: Date) -> String {
@@ -465,8 +549,12 @@ struct CollectCatchOverlay: View {
         do {
             if let data = try await item.loadTransferable(type: Data.self) {
                 let compressed = compressJPEG(data) ?? data
-                previewImage = UIImage(data: compressed)
+                let image = UIImage(data: compressed)
+                previewImage = image
                 viewModel.setCatchPhotoData(compressed)
+                if let image {
+                    await viewModel.analyzeCatchPhoto(image, measuredLengthCm: nil)
+                }
             }
         } catch {
             viewModel.errorMessage = "Could not load the selected photo."

@@ -15,7 +15,7 @@
 	<key>NSLocationWhenInUseUsageDescription</key>
 	<string>Tidora uses your location only when you choose a map spot or explicitly tap Use Current Location for weather. Trip weather uses the fishing location confirmed before the trip.</string>
 	<key>NSCameraUsageDescription</key>
-	<string>Tidora uses the camera so you can photograph your catch for the trip log.</string>
+	<string>Tidora uses the camera to photograph your catch and, on supported devices, estimate species and length with on-device Vision and AR depth.</string>
 	<key>NSPhotoLibraryUsageDescription</key>
 	<string>Tidora uses your photo library so you can attach catch photos to the trip log.</string>
 </dict>

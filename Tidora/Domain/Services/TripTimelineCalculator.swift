@@ -30,8 +30,28 @@ enum TripTimelineCalculator {
         return max(0, span - paused)
     }
 
+    static func methodSegmentEffectiveSeconds(
+        segment: MethodSegment,
+        pauses: [PauseInterval],
+        referenceDate: Date = Date()
+    ) -> TimeInterval {
+        let end = segment.endedAt ?? referenceDate
+        let span = max(0, end.timeIntervalSince(segment.startedAt))
+        let paused = pausedSeconds(in: pauses, from: segment.startedAt, to: end)
+        return max(0, span - paused)
+    }
+
     static func catchCount(for segmentID: String, in trip: TripSession) -> Int {
-        trip.catches.filter { $0.lureSegmentID == segmentID }.count
+        trip.catches
+            .filter { $0.lureSegmentID == segmentID }
+            .reduce(0) { $0 + max(1, $1.quantity) }
+    }
+
+    static func catchCount(forMethodSegment segment: MethodSegment, in trip: TripSession, referenceDate: Date = Date()) -> Int {
+        let end = segment.endedAt ?? referenceDate
+        return trip.catches
+            .filter { $0.caughtAt >= segment.startedAt && $0.caughtAt <= end }
+            .reduce(0) { $0 + max(1, $1.quantity) }
     }
 
     static func segmentID(for catchTime: Date, in trip: TripSession) -> String? {

@@ -23,6 +23,13 @@ final class SwiftDataWeatherSnapshotStore: WeatherSnapshotPort {
         return try modelContext.fetch(descriptor).first?.toPayload()
     }
 
+    func loadAllConfirmedSnapshots() throws -> [WeatherSnapshotPayload] {
+        let descriptor = FetchDescriptor<WeatherSnapshotRecord>(
+            predicate: #Predicate { $0.isDraft == false }
+        )
+        return try modelContext.fetch(descriptor).compactMap { try? $0.toPayload() }
+    }
+
     func upsertSnapshot(_ payload: WeatherSnapshotPayload) throws {
         let tripID = payload.tripID
         let isDraft = payload.isDraft

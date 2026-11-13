@@ -4,6 +4,11 @@ struct SpotListView: View {
     @Bindable var viewModel: SpotsViewModel
     var onOpenTrip: (TripSession) -> Void
 
+    private let columns = [
+        GridItem(.flexible(), spacing: 12),
+        GridItem(.flexible(), spacing: 12),
+    ]
+
     var body: some View {
         VStack(spacing: 0) {
             header
@@ -19,24 +24,20 @@ struct SpotListView: View {
                         description: Text("Finish a trip in Workbench and it will appear here and on the map.")
                     )
                 } else {
-                    List {
-                        ForEach(viewModel.completedTrips) { trip in
-                            Button {
-                                if trip.spot?.hasCoordinate == true {
-                                    withAnimation(.easeInOut(duration: 0.32)) {
-                                        viewModel.selectTrip(trip)
-                                    }
-                                } else {
+                    ScrollView {
+                        LazyVGrid(columns: columns, spacing: 12) {
+                            ForEach(viewModel.completedTrips) { trip in
+                                Button {
                                     onOpenTrip(trip)
+                                } label: {
+                                    SpotTripGridCard(trip: trip)
                                 }
-                            } label: {
-                                tripRow(trip)
+                                .buttonStyle(.plain)
                             }
-                            .buttonStyle(.plain)
                         }
+                        .padding(.horizontal, 16)
+                        .padding(.bottom, 24)
                     }
-                    .scrollContentBackground(.hidden)
-                    .background(WorkbenchTheme.pageBackground)
                 }
             }
         }
@@ -66,35 +67,89 @@ struct SpotListView: View {
             Spacer(minLength: 0)
         }
     }
+}
 
-    private func tripRow(_ trip: TripSession) -> some View {
-        let recap = TripTimelineCalculator.makeRecap(trip: trip)
-        return HStack(spacing: 12) {
-            SpotMapMarker(
-                isSelected: false,
-                hasTrips: true,
-                title: nil
-            )
-            .scaleEffect(0.78)
-            .frame(width: 36, height: 42)
-            .opacity(trip.spot?.hasCoordinate == true ? 1 : 0.45)
+private struct SpotTripGridCard: View {
+    let trip: TripSession
 
-            VStack(alignment: .leading, spacing: 3) {
+    private var recap: TripRecap {
+        TripTimelineCalculator.makeRecap(trip: trip)
+    }
+
+    private var firstCatchAsset: String? {
+        SpotsTripVisuals.firstCatchAssetName(for: trip)
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            thumbnail
+                .frame(maxWidth: .infinity)
+                .frame(height: 118)
+                .clipped()
+
+            VStack(alignment: .leading, spacing: 4) {
                 Text(trip.spot?.name ?? "Unspecified spot")
-                    .font(.system(size: 16, weight: .semibold))
+                    .font(.system(size: 15, weight: .semibold))
                     .foregroundStyle(WorkbenchTheme.ink)
+                    .lineLimit(1)
+
                 Text(dateLine(trip.startedAt))
-                    .font(.system(size: 13))
+                    .font(.system(size: 12, weight: .medium))
                     .foregroundStyle(WorkbenchTheme.secondary)
-                Text("\(DurationText.format(recap.effectiveFishingSeconds)) active · \(recap.catchCount) catches")
-                    .font(.system(size: 12))
-                    .foregroundStyle(WorkbenchTheme.secondary)
+                    .lineLimit(1)
+
+                Text(statsLine)
+                    .font(.system(size: 12, weight: .semibold))
+                    .foregroundStyle(
+                        firstCatchAsset == nil
+                            ? WorkbenchTheme.secondary
+                            : WorkbenchTheme.deepSea
+                    )
+                    .lineLimit(1)
             }
-            Spacer()
-            WorkbenchIcon(icon: .chevron, size: 14, color: WorkbenchTheme.secondary)
+            .padding(.horizontal, 12)
+            .padding(.top, 10)
+            .padding(.bottom, 12)
         }
-        .padding(.vertical, 4)
-        .contentShape(Rectangle())
+        .background(WorkbenchTheme.surface)
+        .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
+        .shadow(color: .black.opacity(0.06), radius: 10, y: 3)
+        .contentShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
+    }
+
+    @ViewBuilder
+    private var thumbnail: some View {
+        ZStack {
+            LinearGradient(
+                colors: [
+                    WorkbenchTheme.deepSea.opacity(0.08),
+                    WorkbenchTheme.mint.opacity(0.18),
+                ],
+                startPoint: .topLeading,
+                endPoint: .bottomTrailing
+            )
+
+            if let firstCatchAsset {
+                SpeciesIllustrationView(assetName: firstCatchAsset, size: 92)
+                    .padding(.top, 8)
+            } else {
+                VStack(spacing: 8) {
+                    WorkbenchIcon(icon: .fish, size: 28, color: WorkbenchTheme.deepSea.opacity(0.35))
+                    Text("No catch")
+                        .font(.system(size: 12, weight: .semibold))
+                        .foregroundStyle(WorkbenchTheme.secondary)
+                }
+            }
+        }
+    }
+
+    private var statsLine: String {
+        let active = DurationText.format(recap.effectiveFishingSeconds)
+        if recap.catchCount == 0 {
+            return "\(active) · Empty-handed"
+        }
+        let label = recap.catchCount == 1 ? "1 catch" : "\(recap.catchCount) catches"
+        return "\(active) · \(label)"
     }
 
     private func dateLine(_ date: Date) -> String {

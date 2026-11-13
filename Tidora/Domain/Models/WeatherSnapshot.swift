@@ -220,6 +220,7 @@ nonisolated struct WeatherSnapshotPayload: Codable, Equatable, Identifiable, Sen
     var timeMatchStatus: WeatherTimeMatchStatus
     var attributionText: String?
     var isDraft: Bool
+    var updatedAt: Date?
 
     var coordinate: CLLocationCoordinate2D? {
         guard let latitude, let longitude else { return nil }
@@ -335,7 +336,8 @@ final class WeatherSnapshotRecord {
             fetchStatus: WeatherFetchStatus(rawValue: fetchStatusRaw) ?? .idle,
             timeMatchStatus: WeatherTimeMatchStatus(rawValue: timeMatchStatusRaw) ?? .unknown,
             attributionText: attributionText,
-            isDraft: isDraft
+            isDraft: isDraft,
+            updatedAt: confirmedAt ?? fetchedAt ?? weatherDate
         )
     }
 }

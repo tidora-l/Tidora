@@ -9,12 +9,8 @@ nonisolated enum MeasurementSystemPreference: String, Codable, Equatable, Sendab
            let value = MeasurementSystemPreference(rawValue: raw) {
             return value
         }
-        switch Locale.current.measurementSystem {
-        case .metric:
-            return .metric
-        default:
-            return .imperial
-        }
+        // Default to international (metric) units unless the angler picks Imperial.
+        return .metric
     }
 }
 

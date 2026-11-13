@@ -6,7 +6,8 @@ import SwiftData
 @MainActor
 final class AppComposition {
     let sessionTokenStore: SessionTokenStore
-    let apiClient: APIClient
+    let authProfileStore: AuthProfileStore
+    let apiClient: URLSessionAPIClient
     let tripStore: TripSessionPort
     let catalog: FishingCatalogPort
     let storiesStore: StoriesPort
@@ -14,6 +15,8 @@ final class AppComposition {
     let weatherService: WeatherPort
     let preferences: PreferencesStore
     let tripCoordinator: TripSessionCoordinator
+    let cloudSync: CloudSyncCoordinator
+    let authRemote: AuthRemote
 
     let workbenchViewModel: WorkbenchViewModel
     let storiesViewModel: StoriesViewModel
@@ -21,13 +24,18 @@ final class AppComposition {
     let debriefViewModel: DebriefViewModel
     let anglerViewModel: AnglerViewModel
 
+    private(set) var isAuthenticated: Bool
+    private(set) var authViewModel: AuthViewModel?
+
     init(modelContext: ModelContext) {
         let secureStore = KeychainStore()
         let sessionTokenStore = SessionTokenStore(secureStore: secureStore)
+        let authProfileStore = AuthProfileStore(secureStore: secureStore)
         let apiClient = URLSessionAPIClient(tokenProvider: sessionTokenStore)
         let tripStore = LocalTripSessionStore()
         let catalog = LocalFishingCatalogStore()
         let storiesStore = LocalStoriesStore()
+        let aiChatStore = LocalAIChatStore()
         let preferences = UserDefaultsPreferencesStore()
         let weatherSnapshotStore = SwiftDataWeatherSnapshotStore(modelContext: modelContext)
         let weatherService = WeatherKitService()
@@ -37,8 +45,19 @@ final class AppComposition {
             snapshotStore: weatherSnapshotStore,
             preferences: preferences
         )
+        let authRemote = AuthRemote(apiClient: apiClient)
+        let syncRemote = SyncRemote(apiClient: apiClient)
+        let cloudSync = CloudSyncCoordinator(
+            catalog: catalog,
+            tripStore: tripStore,
+            storiesStore: storiesStore,
+            weatherSnapshotStore: weatherSnapshotStore,
+            aiChatStore: aiChatStore,
+            syncRemote: syncRemote
+        )
 
         self.sessionTokenStore = sessionTokenStore
+        self.authProfileStore = authProfileStore
         self.apiClient = apiClient
         self.tripStore = tripStore
         self.catalog = catalog
@@ -47,12 +66,19 @@ final class AppComposition {
         self.weatherService = weatherService
         self.preferences = preferences
         self.tripCoordinator = tripCoordinator
+        self.cloudSync = cloudSync
+        self.authRemote = authRemote
+        self.isAuthenticated = !(sessionTokenStore.accessToken ?? "").isEmpty
 
         self.workbenchViewModel = WorkbenchViewModel(
             coordinator: tripCoordinator,
             catalog: catalog,
             weatherEditor: weatherEditor,
             weatherSnapshotStore: weatherSnapshotStore,
+            weatherService: weatherService,
+            fishingAdviceRemote: FishingAdviceRemote(apiClient: apiClient),
+            fishingChatRemote: FishingChatRemote(apiClient: apiClient),
+            aiChatStore: aiChatStore,
             locationProvider: DeviceLocationProvider()
         )
         self.storiesViewModel = StoriesViewModel(storiesStore: storiesStore)
@@ -68,8 +94,26 @@ final class AppComposition {
                     remote: ServicePulseRemote(apiClient: apiClient)
                 )
             ),
-            preferences: preferences
+            preferences: preferences,
+            authProfileStore: authProfileStore,
+            cloudSync: cloudSync
         )
+        self.anglerViewModel.onLogout = { [weak self] in
+            self?.logout()
+        }
+        self.anglerViewModel.onSyncCompleted = { [weak self] in
+            self?.refreshAuthenticatedTabs()
+        }
+
+        apiClient.onUnauthorized = { [weak self] in
+            Task { @MainActor in
+                self?.logout()
+            }
+        }
+
+        if !isAuthenticated {
+            prepareAuthViewModel()
+        }
     }
 
     func makePastTripViewModel() -> PastTripViewModel {
@@ -78,5 +122,35 @@ final class AppComposition {
 
     func weatherSnapshot(for tripID: String) -> WeatherSnapshotPayload? {
         try? weatherSnapshotStore.loadSnapshot(tripID: tripID)
+    }
+
+    func logout() {
+        try? sessionTokenStore.updateToken(nil)
+        try? authProfileStore.save(nil)
+        isAuthenticated = false
+        prepareAuthViewModel()
+    }
+
+    private func prepareAuthViewModel() {
+        authViewModel = AuthViewModel(
+            authRemote: authRemote,
+            sessionTokenStore: sessionTokenStore,
+            authProfileStore: authProfileStore,
+            cloudSync: cloudSync,
+            onAuthenticated: { [weak self] in
+                self?.isAuthenticated = true
+                self?.authViewModel = nil
+                self?.refreshAuthenticatedTabs()
+            }
+        )
+    }
+
+    private func refreshAuthenticatedTabs() {
+        workbenchViewModel.reloadCatalog()
+        workbenchViewModel.reloadChatHistory()
+        storiesViewModel.refresh()
+        spotsViewModel.refresh()
+        debriefViewModel.refresh()
+        anglerViewModel.refreshAccount()
     }
 }
