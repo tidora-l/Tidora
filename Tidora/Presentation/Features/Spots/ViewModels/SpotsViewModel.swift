@@ -40,6 +40,8 @@ final class SpotsViewModel {
     private let tripStore: TripSessionPort
     private let weatherSnapshotStore: WeatherSnapshotPort
     private let locationManager = CLLocationManager()
+    /// Avoid re-fitting markers after the angler (or Map) already owns the camera.
+    private var didPerformInitialCameraFit = false
 
     init(
         catalog: FishingCatalogPort,
@@ -145,11 +147,13 @@ final class SpotsViewModel {
     }
 
     private func fitMapToMarkersIfNeeded() {
+        guard !didPerformInitialCameraFit else { return }
         guard selectedTripID == nil else { return }
         let coordinates = mapMarkers.map(\.coordinate)
         guard !coordinates.isEmpty else { return }
         if coordinates.count == 1, let only = coordinates.first {
             moveCamera(to: only, span: 0.06, animated: false)
+            didPerformInitialCameraFit = true
             return
         }
         var rect = MKMapRect.null
@@ -159,6 +163,7 @@ final class SpotsViewModel {
         }
         let padded = rect.insetBy(dx: -max(rect.size.width * 0.3, 800), dy: -max(rect.size.height * 0.3, 800))
         cameraPosition = .region(MKCoordinateRegion(padded))
+        didPerformInitialCameraFit = true
     }
 
     private func moveCamera(to coordinate: CLLocationCoordinate2D, span: Double, animated: Bool) {

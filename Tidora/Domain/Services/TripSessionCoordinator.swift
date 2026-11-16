@@ -23,6 +23,8 @@ struct StartTripInput {
     var lure: LureRef
     var baitNote: String? = nil
     var startedAt: Date = Date()
+    var challengeID: String? = nil
+    var challengeEndsAt: Date? = nil
 }
 
 struct LogCatchInput {
@@ -34,6 +36,7 @@ struct LogCatchInput {
     var weightKg: Double?
     var photoAssetName: String?
     var photoFileName: String?
+    var photoURL: String?
     var caughtAt: Date
     var methodName: String?
     var baitName: String?
@@ -51,6 +54,10 @@ final class TripSessionCoordinator {
 
     func currentTrip() throws -> TripSession? {
         try tripStore.loadActiveTrip()
+    }
+
+    func persistActiveTrip(_ trip: TripSession) throws {
+        try tripStore.saveActiveTrip(trip)
     }
 
     func completedTrips() throws -> [TripSession] {
@@ -91,7 +98,9 @@ final class TripSessionCoordinator {
             tideNote: nil,
             notes: nil,
             isPastTripEntry: false,
-            hasUnknownLureTiming: false
+            hasUnknownLureTiming: false,
+            challengeID: input.challengeID,
+            challengeEndsAt: input.challengeEndsAt
         )
 
         catalog.saveLastMethodName(input.methodName)
@@ -184,6 +193,7 @@ final class TripSessionCoordinator {
             weightKg: input.weightKg,
             photoAssetName: input.photoAssetName,
             photoFileName: input.photoFileName,
+            photoURL: input.photoURL,
             caughtAt: input.caughtAt,
             lureSegmentID: segmentID,
             methodName: input.methodName,

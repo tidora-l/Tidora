@@ -116,7 +116,10 @@ struct CatchEntry: Codable, Equatable, Identifiable {
     var lengthCm: Double?
     var weightKg: Double?
     var photoAssetName: String?
+    /// Supabase object path, e.g. `images/uuid.jpg`.
     var photoFileName: String?
+    /// Public media URL persisted to Neon via trip sync.
+    var photoURL: String?
     var caughtAt: Date
     var lureSegmentID: String
     var methodName: String?
@@ -125,7 +128,7 @@ struct CatchEntry: Codable, Equatable, Identifiable {
 
     enum CodingKeys: String, CodingKey {
         case id, speciesID, speciesName, isUnknownSpecies, quantity
-        case lengthCm, weightKg, photoAssetName, photoFileName
+        case lengthCm, weightKg, photoAssetName, photoFileName, photoURL
         case caughtAt, lureSegmentID, methodName, baitName, baitCategoryID
     }
 
@@ -139,6 +142,7 @@ struct CatchEntry: Codable, Equatable, Identifiable {
         weightKg: Double? = nil,
         photoAssetName: String? = nil,
         photoFileName: String? = nil,
+        photoURL: String? = nil,
         caughtAt: Date,
         lureSegmentID: String,
         methodName: String? = nil,
@@ -154,6 +158,7 @@ struct CatchEntry: Codable, Equatable, Identifiable {
         self.weightKg = weightKg
         self.photoAssetName = photoAssetName
         self.photoFileName = photoFileName
+        self.photoURL = photoURL
         self.caughtAt = caughtAt
         self.lureSegmentID = lureSegmentID
         self.methodName = methodName
@@ -172,6 +177,7 @@ struct CatchEntry: Codable, Equatable, Identifiable {
         weightKg = try container.decodeIfPresent(Double.self, forKey: .weightKg)
         photoAssetName = try container.decodeIfPresent(String.self, forKey: .photoAssetName)
         photoFileName = try container.decodeIfPresent(String.self, forKey: .photoFileName)
+        photoURL = try container.decodeIfPresent(String.self, forKey: .photoURL)
         caughtAt = try container.decode(Date.self, forKey: .caughtAt)
         lureSegmentID = try container.decode(String.self, forKey: .lureSegmentID)
         methodName = try container.decodeIfPresent(String.self, forKey: .methodName)
@@ -196,12 +202,17 @@ struct TripSession: Codable, Equatable, Identifiable {
     var notes: String?
     var isPastTripEntry: Bool
     var hasUnknownLureTiming: Bool
+    /// Optional link to a fishing challenge. V1: one trip maps to at most one challenge.
+    var challengeID: String?
+    /// Challenge window end used to auto-close the trip.
+    var challengeEndsAt: Date?
     var updatedAt: Date
 
     enum CodingKeys: String, CodingKey {
         case id, status, spot, methodName, startedAt, endedAt
         case segments, methodSegments, pauses, catches
-        case weatherNote, tideNote, notes, isPastTripEntry, hasUnknownLureTiming, updatedAt
+        case weatherNote, tideNote, notes, isPastTripEntry, hasUnknownLureTiming
+        case challengeID, challengeEndsAt, updatedAt
     }
 
     init(
@@ -220,6 +231,8 @@ struct TripSession: Codable, Equatable, Identifiable {
         notes: String?,
         isPastTripEntry: Bool,
         hasUnknownLureTiming: Bool,
+        challengeID: String? = nil,
+        challengeEndsAt: Date? = nil,
         updatedAt: Date = Date()
     ) {
         self.id = id
@@ -237,6 +250,8 @@ struct TripSession: Codable, Equatable, Identifiable {
         self.notes = notes
         self.isPastTripEntry = isPastTripEntry
         self.hasUnknownLureTiming = hasUnknownLureTiming
+        self.challengeID = challengeID
+        self.challengeEndsAt = challengeEndsAt
         self.updatedAt = updatedAt
     }
 
@@ -257,6 +272,8 @@ struct TripSession: Codable, Equatable, Identifiable {
         notes = try container.decodeIfPresent(String.self, forKey: .notes)
         isPastTripEntry = try container.decodeIfPresent(Bool.self, forKey: .isPastTripEntry) ?? false
         hasUnknownLureTiming = try container.decodeIfPresent(Bool.self, forKey: .hasUnknownLureTiming) ?? false
+        challengeID = try container.decodeIfPresent(String.self, forKey: .challengeID)
+        challengeEndsAt = try container.decodeIfPresent(Date.self, forKey: .challengeEndsAt)
         updatedAt = try container.decodeIfPresent(Date.self, forKey: .updatedAt)
             ?? endedAt
             ?? startedAt

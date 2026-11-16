@@ -1,23 +1,66 @@
 import Foundation
 import Observation
 
-struct InsightSummary: Equatable {
-    var tripCount: Int
-    var blankTripCount: Int
-    var blankRate: Double
-    var totalCatches: Int
-    var topLures: [LureEffectiveness]
-}
-
 @Observable
 @MainActor
 final class DebriefViewModel {
-    private(set) var phase: ScreenPhase<InsightSummary> = .idle
+    private(set) var allTrips: [TripSession] = []
+    private(set) var weatherByTripID: [String: WeatherSnapshotPayload] = [:]
+    private(set) var report: InsightsReport?
+    private(set) var isLoading = false
+    private(set) var errorMessage: String?
+
+    var period: InsightsPeriod = .last30Days {
+        didSet { rebuildReport() }
+    }
+
+    var spotFilter: InsightsSpotFilter = .all {
+        didSet { rebuildReport() }
+    }
+
+    var chartWindow: InsightsChartWindow = .trips5 {
+        didSet { pruneSelectedTripBarIfNeeded() }
+    }
+
+    var choiceKind: InsightsChoiceKind = .baits
+    var selectedTripBarID: String?
+    var selectedChoice: InsightsChoiceStat?
+    var openedTrip: TripSession?
 
     private let tripStore: TripSessionPort
+    private let weatherSnapshotStore: WeatherSnapshotPort
 
-    init(tripStore: TripSessionPort) {
+    init(tripStore: TripSessionPort, weatherSnapshotStore: WeatherSnapshotPort) {
         self.tripStore = tripStore
+        self.weatherSnapshotStore = weatherSnapshotStore
+    }
+
+    var availableSpots: [InsightsSpotFilter] {
+        report?.availableSpots ?? [.all]
+    }
+
+    var chartTripBars: [InsightsTripBar] {
+        guard let report else { return [] }
+        let all = report.tripBars
+        guard all.count > chartWindow.rawValue else { return all }
+        return Array(all.suffix(chartWindow.rawValue))
+    }
+
+    var selectedTripBar: InsightsTripBar? {
+        guard let selectedTripBarID else { return nil }
+        return chartTripBars.first { $0.id == selectedTripBarID }
+    }
+
+    var activeChoiceStats: [InsightsChoiceStat] {
+        guard let report else { return [] }
+        switch choiceKind {
+        case .baits: return report.baitStats
+        case .methods: return report.methodStats
+        }
+    }
+
+    var maxChoiceRate: Double {
+        activeChoiceStats.compactMap(\.catchRatePerHour).max() ?? 0
     }
 
     func onAppear() {
@@ -25,41 +68,73 @@ final class DebriefViewModel {
     }
 
     func refresh() {
-        phase = .loading
+        isLoading = true
+        errorMessage = nil
         do {
-            let trips = try tripStore.loadCompletedTrips()
-            guard !trips.isEmpty else {
-                phase = .empty
-                return
-            }
+            allTrips = try tripStore.loadCompletedTrips()
+                .filter { $0.status == .completed }
+                .sorted { $0.startedAt < $1.startedAt }
 
-            let blank = trips.filter { $0.catches.isEmpty }.count
-            let totalCatches = trips.reduce(0) { $0 + $1.catches.count }
-            var lureMap: [String: LureEffectiveness] = [:]
-            for trip in trips {
-                let recap = TripTimelineCalculator.makeRecap(trip: trip)
-                for stat in recap.lureStats where !stat.lure.isUnrecorded {
-                    var current = lureMap[stat.lure.id] ?? LureEffectiveness(
-                        lure: stat.lure,
-                        effectiveSeconds: 0,
-                        catchCount: 0
-                    )
-                    current.effectiveSeconds += stat.effectiveSeconds
-                    current.catchCount += stat.catchCount
-                    lureMap[stat.lure.id] = current
-                }
-            }
-
-            let summary = InsightSummary(
-                tripCount: trips.count,
-                blankTripCount: blank,
-                blankRate: Double(blank) / Double(trips.count),
-                totalCatches: totalCatches,
-                topLures: Array(lureMap.values).sorted { $0.catchesPerHour > $1.catchesPerHour }
+            let snapshots = try weatherSnapshotStore.loadAllConfirmedSnapshots()
+            weatherByTripID = Dictionary(
+                uniqueKeysWithValues: snapshots.map { ($0.tripID, $0) }
             )
-            phase = .ready(summary)
+            rebuildReport()
+            isLoading = false
         } catch {
-            phase = .failed(error.localizedDescription)
+            isLoading = false
+            errorMessage = error.localizedDescription
+            report = nil
+        }
+    }
+
+    func selectTripBar(_ bar: InsightsTripBar) {
+        if selectedTripBarID == bar.id {
+            selectedTripBarID = nil
+        } else {
+            selectedTripBarID = bar.id
+        }
+    }
+
+    func openSelectedTrip() {
+        guard let selectedTripBarID else { return }
+        openedTrip = allTrips.first { $0.id == selectedTripBarID }
+    }
+
+    func openTrip(id: String) {
+        openedTrip = allTrips.first { $0.id == id }
+    }
+
+    func contributingTrips(for choice: InsightsChoiceStat) -> [TripSession] {
+        let idSet = Set(choice.contributingTripIDs)
+        return allTrips.filter { idSet.contains($0.id) }.sorted { $0.startedAt > $1.startedAt }
+    }
+
+    func weatherSnapshot(for tripID: String) -> WeatherSnapshotPayload? {
+        weatherByTripID[tripID]
+    }
+
+    private func rebuildReport() {
+        let next = InsightsStatsEngine.build(
+            trips: allTrips,
+            weatherByTripID: weatherByTripID,
+            period: period,
+            spotFilter: spotFilter
+        )
+        report = next
+
+        if spotFilter.id != InsightsSpotFilter.all.id,
+           !next.availableSpots.contains(where: { $0.id == spotFilter.id }) {
+            spotFilter = .all
+            return
+        }
+        pruneSelectedTripBarIfNeeded()
+    }
+
+    private func pruneSelectedTripBarIfNeeded() {
+        guard let selectedTripBarID else { return }
+        if !chartTripBars.contains(where: { $0.id == selectedTripBarID }) {
+            self.selectedTripBarID = nil
         }
     }
 }

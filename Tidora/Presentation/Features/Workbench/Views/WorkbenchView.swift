@@ -29,7 +29,12 @@ struct WorkbenchView: View {
                         }
                         .ignoresSafeArea(edges: .bottom)
                     } else {
-                        header
+                        VStack(alignment: .leading, spacing: 10) {
+                            header
+                            if let banner = viewModel.challengeBanner {
+                                challengeStatusBanner(banner)
+                            }
+                        }
                             .frame(maxWidth: .infinity, alignment: .leading)
                             .padding(.horizontal, 20)
                             .padding(.top, 8)
@@ -192,6 +197,35 @@ struct WorkbenchView: View {
             Text("Workbench")
                 .font(.system(size: 32, weight: .bold, design: .serif))
                 .foregroundStyle(WorkbenchTheme.ink)
+        }
+    }
+
+    private func challengeStatusBanner(_ banner: ChallengeWorkbenchBanner) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text(banner.name)
+                .font(.system(size: 15, weight: .semibold))
+                .foregroundStyle(WorkbenchTheme.ink)
+                .lineLimit(1)
+            Text("Ends in \(viewModel.challengeBannerCountdownText) · \(banner.winRuleTitle)")
+                .font(.system(size: 13, weight: .medium))
+                .foregroundStyle(WorkbenchTheme.deepSea)
+        }
+        .padding(.horizontal, 14)
+        .padding(.vertical, 12)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(WorkbenchTheme.mint.opacity(0.18))
+        .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+        .overlay(alignment: .topTrailing) {
+            Button {
+                viewModel.clearChallengeBanner()
+            } label: {
+                Image(systemName: "xmark")
+                    .font(.system(size: 11, weight: .bold))
+                    .foregroundStyle(WorkbenchTheme.secondary)
+                    .padding(10)
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("Dismiss challenge banner")
         }
     }
 
@@ -543,16 +577,14 @@ struct WorkbenchView: View {
                         .frame(width: 88, height: 72)
 
                     Group {
-                        if let image = CatchPhotoStore.loadImage(fileName: entry.photoFileName) {
-                            Image(uiImage: image)
-                                .resizable()
-                                .scaledToFit()
-                                .padding(6)
-                        } else if let name = entry.photoAssetName, UIImage(named: name) != nil {
-                            Image(name)
-                                .resizable()
-                                .scaledToFit()
-                                .padding(6)
+                        if entry.photoFileName?.isEmpty == false || entry.photoAssetName != nil {
+                            CatchPhotoImage(
+                                fileName: entry.photoFileName,
+                                photoURL: entry.photoURL,
+                                assetName: entry.photoAssetName,
+                                contentMode: .fit
+                            )
+                            .padding(6)
                         } else {
                             SpeciesIllustrationView(assetName: illustration, size: 48)
                         }
@@ -702,16 +734,33 @@ struct WorkbenchView: View {
                 }
             }
 
-            Button {
-                withAnimation(.easeInOut(duration: 0.32)) {
-                    viewModel.beginEnding()
+            if viewModel.allowsManualEndTrip {
+                Button {
+                    withAnimation(.easeInOut(duration: 0.32)) {
+                        viewModel.beginEnding()
+                    }
+                } label: {
+                    Text("End Trip")
+                        .font(.system(size: 15, weight: .medium))
+                        .foregroundStyle(WorkbenchTheme.secondary)
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 13)
+                        .background(WorkbenchTheme.surface.opacity(0.55))
+                        .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+                        .overlay(
+                            RoundedRectangle(cornerRadius: 14, style: .continuous)
+                                .stroke(WorkbenchTheme.hairline, lineWidth: 1)
+                        )
                 }
-            } label: {
-                Text("End Trip")
-                    .font(.system(size: 15, weight: .medium))
+                .buttonStyle(.plain)
+            } else {
+                Text("Ends automatically when the challenge window closes · \(viewModel.challengeBannerCountdownText)")
+                    .font(.system(size: 12, weight: .medium))
                     .foregroundStyle(WorkbenchTheme.secondary)
+                    .multilineTextAlignment(.center)
                     .frame(maxWidth: .infinity)
-                    .padding(.vertical, 13)
+                    .padding(.vertical, 12)
+                    .padding(.horizontal, 10)
                     .background(WorkbenchTheme.surface.opacity(0.55))
                     .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
                     .overlay(
@@ -719,7 +768,6 @@ struct WorkbenchView: View {
                             .stroke(WorkbenchTheme.hairline, lineWidth: 1)
                     )
             }
-            .buttonStyle(.plain)
         }
     }
 

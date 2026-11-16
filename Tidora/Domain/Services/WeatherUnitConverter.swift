@@ -16,6 +16,7 @@ nonisolated enum MeasurementSystemPreference: String, Codable, Equatable, Sendab
 
 enum PreferenceKey {
     static let measurementSystem = "MeasurementSystem"
+    static let localAnglerDisplayName = "LocalAnglerDisplayName"
     static let weatherTimeMatchWindowMinutes = "WeatherTimeMatchWindowMinutes"
 }
 

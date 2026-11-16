@@ -142,16 +142,14 @@ struct ReviewMetricDetailOverlay: View {
         let illustration = FishSpeciesCatalog.illustrationAssetName(for: entry)
         ZStack {
             WorkbenchTheme.pageBackground
-            if let image = CatchPhotoStore.loadImage(fileName: entry.photoFileName) {
-                Image(uiImage: image)
-                    .resizable()
-                    .scaledToFit()
-                    .padding(8)
-            } else if let name = entry.photoAssetName, UIImage(named: name) != nil {
-                Image(name)
-                    .resizable()
-                    .scaledToFit()
-                    .padding(8)
+            if entry.photoFileName?.isEmpty == false || entry.photoAssetName != nil {
+                CatchPhotoImage(
+                    fileName: entry.photoFileName,
+                    photoURL: entry.photoURL,
+                    assetName: entry.photoAssetName,
+                    contentMode: .fit
+                )
+                .padding(8)
             } else {
                 SpeciesIllustrationView(assetName: illustration, size: 88)
             }

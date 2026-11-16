@@ -25,10 +25,37 @@ final class URLSessionAPIClient: APIClient {
         self.session = session
         self.tokenProvider = tokenProvider
         self.decoder = decoder
-        self.decoder.dateDecodingStrategy = .iso8601
+        // Server dates from Neon/Node often include fractional seconds (…SSS Z),
+        // which Foundation's default `.iso8601` strategy rejects.
+        self.decoder.dateDecodingStrategy = .custom(Self.decodeFlexibleISO8601Date)
+    }
+
+    private static func decodeFlexibleISO8601Date(
+        _ decoder: Decoder
+    ) throws -> Date {
+        let container = try decoder.singleValueContainer()
+        let raw = try container.decode(String.self)
+
+        let withFraction = ISO8601DateFormatter()
+        withFraction.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+        if let date = withFraction.date(from: raw) {
+            return date
+        }
+
+        let plain = ISO8601DateFormatter()
+        plain.formatOptions = [.withInternetDateTime]
+        if let date = plain.date(from: raw) {
+            return date
+        }
+
+        throw DecodingError.dataCorruptedError(
+            in: container,
+            debugDescription: "Invalid ISO8601 date: \(raw)"
+        )
     }
 
     func send<T: Decodable>(_ endpoint: APIEndpoint, as type: T.Type) async throws -> T {
+        let requestID = String(UUID().uuidString.prefix(8))
         let url = try makeURL(for: endpoint)
         var request = URLRequest(url: url, timeoutInterval: 30)
         request.httpMethod = endpoint.method.rawValue
@@ -47,13 +74,40 @@ final class URLSessionAPIClient: APIClient {
             request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
         }
 
-        AppLogger.debug("Request \(endpoint.method.rawValue) \(url.absoluteString)")
+        var headerSnapshot: [String: String] = [:]
+        request.allHTTPHeaderFields?.forEach { headerSnapshot[$0.key] = $0.value }
 
+        AppLogger.networkRequest(
+            id: requestID,
+            method: endpoint.method.rawValue,
+            url: url,
+            headers: headerSnapshot,
+            body: endpoint.body
+        )
+
+        let startedAt = Date()
         do {
             let (data, response) = try await session.data(for: request)
+            let durationMS = Int(Date().timeIntervalSince(startedAt) * 1000)
+
             guard let httpResponse = response as? HTTPURLResponse else {
+                AppLogger.networkFailure(
+                    id: requestID,
+                    method: endpoint.method.rawValue,
+                    url: url,
+                    error: NetworkError.invalidResponse
+                )
                 throw NetworkError.invalidResponse
             }
+
+            AppLogger.networkResponse(
+                id: requestID,
+                method: endpoint.method.rawValue,
+                url: url,
+                statusCode: httpResponse.statusCode,
+                durationMS: durationMS,
+                body: data
+            )
 
             if httpResponse.statusCode == 401 {
                 onUnauthorized?()
@@ -74,14 +128,48 @@ final class URLSessionAPIClient: APIClient {
             do {
                 return try decoder.decode(T.self, from: data)
             } catch {
-                AppLogger.error("Decoding failed: \(error.localizedDescription)")
-                throw NetworkError.decodingFailed
+                let detail = Self.describeDecodingError(error, type: T.self)
+                AppLogger.error("[\(requestID)] \(detail)", category: .network)
+                throw NetworkError.decodingFailed(detail)
             }
         } catch let error as NetworkError {
+            // Request/response already logged above for HTTP outcomes.
             throw error
         } catch {
-            throw NetworkError.transport(error.localizedDescription)
+            let wrapped = NetworkError.transport(error.localizedDescription)
+            AppLogger.networkFailure(
+                id: requestID,
+                method: endpoint.method.rawValue,
+                url: url,
+                error: wrapped
+            )
+            throw wrapped
         }
+    }
+
+    private static func describeDecodingError<T>(_ error: Error, type: T.Type) -> String {
+        let prefix = "Failed to decode \(String(describing: type))"
+        guard let decodingError = error as? DecodingError else {
+            return "\(prefix): \(error.localizedDescription)"
+        }
+
+        switch decodingError {
+        case .typeMismatch(let expected, let context):
+            return "\(prefix): typeMismatch \(expected) at \(codingPath(context))"
+        case .valueNotFound(let expected, let context):
+            return "\(prefix): valueNotFound \(expected) at \(codingPath(context))"
+        case .keyNotFound(let key, let context):
+            return "\(prefix): keyNotFound \(key.stringValue) at \(codingPath(context))"
+        case .dataCorrupted(let context):
+            return "\(prefix): dataCorrupted at \(codingPath(context)) — \(context.debugDescription)"
+        @unknown default:
+            return "\(prefix): \(String(describing: decodingError))"
+        }
+    }
+
+    private static func codingPath(_ context: DecodingError.Context) -> String {
+        let path = context.codingPath.map(\.stringValue).joined(separator: ".")
+        return path.isEmpty ? "(root)" : path
     }
 
     private func makeURL(for endpoint: APIEndpoint) throws -> URL {

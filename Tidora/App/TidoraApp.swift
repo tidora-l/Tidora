@@ -12,6 +12,7 @@ import SwiftUI
 struct TidoraApp: App {
     private let modelContainer: ModelContainer
     @State private var composition: AppComposition
+    @Environment(\.scenePhase) private var scenePhase
 
     init() {
         let container: ModelContainer
@@ -27,6 +28,11 @@ struct TidoraApp: App {
     var body: some Scene {
         WindowGroup {
             RootShellView(composition: composition)
+                .onChange(of: scenePhase) { _, newPhase in
+                    if newPhase == .active {
+                        composition.handleSceneBecameActive()
+                    }
+                }
         }
         .modelContainer(modelContainer)
     }

@@ -93,16 +93,14 @@ struct CatchDetailOverlay: View {
     private var photoBlock: some View {
         ZStack {
             WorkbenchTheme.pageBackground
-            if let image = CatchPhotoStore.loadImage(fileName: entry.photoFileName) {
-                Image(uiImage: image)
-                    .resizable()
-                    .scaledToFit()
-                    .padding(10)
-            } else if let name = entry.photoAssetName, UIImage(named: name) != nil {
-                Image(name)
-                    .resizable()
-                    .scaledToFit()
-                    .padding(10)
+            if entry.photoFileName?.isEmpty == false || entry.photoAssetName != nil {
+                CatchPhotoImage(
+                    fileName: entry.photoFileName,
+                    photoURL: entry.photoURL,
+                    assetName: entry.photoAssetName,
+                    contentMode: .fit
+                )
+                .padding(10)
             } else {
                 SpeciesIllustrationView(assetName: illustrationAsset, size: 96)
             }

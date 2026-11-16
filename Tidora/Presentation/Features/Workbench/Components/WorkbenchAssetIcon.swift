@@ -7,6 +7,8 @@ enum WorkbenchAssetIcon: String {
     case fishingPole = "wb_fishing_pole"
     case fish = "wb_fish"
     case fishTank = "wb_fish_tank"
+    case tropicalFish = "wb_tropical_fish"
+    case bucket = "wb_bucket"
     case octopus = "wb_octopus"
     case crab = "wb_crab"
     case shrimp = "wb_shrimp"

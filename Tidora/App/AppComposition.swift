@@ -11,6 +11,7 @@ final class AppComposition {
     let tripStore: TripSessionPort
     let catalog: FishingCatalogPort
     let storiesStore: StoriesPort
+    let challengesStore: ChallengesPort
     let weatherSnapshotStore: WeatherSnapshotPort
     let weatherService: WeatherPort
     let preferences: PreferencesStore
@@ -18,8 +19,10 @@ final class AppComposition {
     let cloudSync: CloudSyncCoordinator
     let authRemote: AuthRemote
 
+    let runtimeConfig: RuntimeConfigStore
+    let configRemote: ConfigRemote
     let workbenchViewModel: WorkbenchViewModel
-    let storiesViewModel: StoriesViewModel
+    let challengesViewModel: ChallengesViewModel
     let spotsViewModel: SpotsViewModel
     let debriefViewModel: DebriefViewModel
     let anglerViewModel: AnglerViewModel
@@ -35,6 +38,8 @@ final class AppComposition {
         let tripStore = LocalTripSessionStore()
         let catalog = LocalFishingCatalogStore()
         let storiesStore = LocalStoriesStore()
+        let challengesRemote = ChallengesRemote(apiClient: apiClient)
+        let challengesStore = RemoteChallengesStore(remote: challengesRemote)
         let aiChatStore = LocalAIChatStore()
         let preferences = UserDefaultsPreferencesStore()
         let weatherSnapshotStore = SwiftDataWeatherSnapshotStore(modelContext: modelContext)
@@ -62,6 +67,7 @@ final class AppComposition {
         self.tripStore = tripStore
         self.catalog = catalog
         self.storiesStore = storiesStore
+        self.challengesStore = challengesStore
         self.weatherSnapshotStore = weatherSnapshotStore
         self.weatherService = weatherService
         self.preferences = preferences
@@ -69,6 +75,8 @@ final class AppComposition {
         self.cloudSync = cloudSync
         self.authRemote = authRemote
         self.isAuthenticated = !(sessionTokenStore.accessToken ?? "").isEmpty
+        self.runtimeConfig = RuntimeConfigStore()
+        self.configRemote = ConfigRemote(apiClient: apiClient)
 
         self.workbenchViewModel = WorkbenchViewModel(
             coordinator: tripCoordinator,
@@ -81,28 +89,37 @@ final class AppComposition {
             aiChatStore: aiChatStore,
             locationProvider: DeviceLocationProvider()
         )
-        self.storiesViewModel = StoriesViewModel(storiesStore: storiesStore)
+        self.challengesViewModel = ChallengesViewModel(
+            challengesStore: challengesStore,
+            tripStore: tripStore,
+            authProfileStore: authProfileStore,
+            preferences: preferences
+        )
         self.spotsViewModel = SpotsViewModel(
             catalog: catalog,
             tripStore: tripStore,
             weatherSnapshotStore: weatherSnapshotStore
         )
-        self.debriefViewModel = DebriefViewModel(tripStore: tripStore)
+        self.debriefViewModel = DebriefViewModel(
+            tripStore: tripStore,
+            weatherSnapshotStore: weatherSnapshotStore
+        )
         self.anglerViewModel = AnglerViewModel(
-            checkServicePulse: CheckServicePulseWorkflow(
-                servicePulsePort: ServicePulseStore(
-                    remote: ServicePulseRemote(apiClient: apiClient)
-                )
-            ),
             preferences: preferences,
             authProfileStore: authProfileStore,
-            cloudSync: cloudSync
+            authRemote: authRemote,
+            cloudSync: cloudSync,
+            tripStore: tripStore,
+            weatherSnapshotStore: weatherSnapshotStore
         )
         self.anglerViewModel.onLogout = { [weak self] in
             self?.logout()
         }
         self.anglerViewModel.onSyncCompleted = { [weak self] in
             self?.refreshAuthenticatedTabs()
+        }
+        self.workbenchViewModel.onTripCompleted = { [weak self] in
+            Task { await self?.requestAutoSync(reason: "trip-complete") }
         }
 
         apiClient.onUnauthorized = { [weak self] in
@@ -113,6 +130,21 @@ final class AppComposition {
 
         if !isAuthenticated {
             prepareAuthViewModel()
+        }
+
+        Task { await self.refreshPublicConfig() }
+    }
+
+    func refreshPublicConfig() async {
+        do {
+            let dto = try await configRemote.fetchPublicConfig()
+            runtimeConfig.apply(dto)
+            await CatchPhotoStore.flushPendingUploads(
+                isStorageConfigured: runtimeConfig.isStorageConfigured
+            )
+        } catch {
+            runtimeConfig.markFailed(error.localizedDescription)
+            AppLogger.error("Public config load failed: \(error.localizedDescription)")
         }
     }
 
@@ -145,12 +177,61 @@ final class AppComposition {
         )
     }
 
+    func openChallengeInWorkbench(challengeID: String) {
+        guard let challenge = challengesStore.cachedChallenge(id: challengeID)
+            ?? challengesViewModel.challenges.first(where: { $0.id == challengeID }) else {
+            return
+        }
+        challengesViewModel.bindWorkbenchChallengeIfNeeded(challengeID)
+        workbenchViewModel.prepareChallengeFishing(
+            ChallengeWorkbenchBanner(
+                challengeID: challenge.id,
+                name: challenge.name,
+                endsAt: challenge.endsAt,
+                winRuleTitle: challenge.winRule.shortTitle
+            )
+        )
+    }
+
     private func refreshAuthenticatedTabs() {
+        Task {
+            await refreshPublicConfig()
+            await challengesViewModel.refresh()
+        }
         workbenchViewModel.reloadCatalog()
         workbenchViewModel.reloadChatHistory()
-        storiesViewModel.refresh()
         spotsViewModel.refresh()
         debriefViewModel.refresh()
-        anglerViewModel.refreshAccount()
+        anglerViewModel.refresh()
+    }
+
+    func handleSceneBecameActive() {
+        Task {
+            await refreshPublicConfig()
+            guard isAuthenticated else { return }
+            await requestAutoSync(reason: "foreground")
+        }
+    }
+
+    func requestAutoSync(reason: String) async {
+        guard isAuthenticated else { return }
+        do {
+            let didSync = try await cloudSync.syncNowIfNeeded(minInterval: 60)
+            if didSync {
+                AppLogger.debug("Auto sync completed (\(reason))")
+                refreshAuthenticatedTabsAfterSync()
+            }
+        } catch {
+            AppLogger.error("Auto sync failed (\(reason)): \(error.localizedDescription)")
+        }
+    }
+
+    private func refreshAuthenticatedTabsAfterSync() {
+        workbenchViewModel.reloadCatalog()
+        workbenchViewModel.reloadChatHistory()
+        spotsViewModel.refresh()
+        debriefViewModel.refresh()
+        anglerViewModel.refresh()
+        Task { await challengesViewModel.refresh() }
     }
 }

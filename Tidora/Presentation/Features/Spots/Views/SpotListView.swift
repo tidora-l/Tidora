@@ -134,8 +134,8 @@ private struct SpotTripGridCard: View {
                     .padding(.top, 8)
             } else {
                 VStack(spacing: 8) {
-                    WorkbenchIcon(icon: .fish, size: 28, color: WorkbenchTheme.deepSea.opacity(0.35))
-                    Text("No catch")
+                    WorkbenchIcon(icon: .bucket, size: 40, color: WorkbenchTheme.deepSea.opacity(0.35))
+                    Text("Skunked")
                         .font(.system(size: 12, weight: .semibold))
                         .foregroundStyle(WorkbenchTheme.secondary)
                 }
@@ -146,7 +146,7 @@ private struct SpotTripGridCard: View {
     private var statsLine: String {
         let active = DurationText.format(recap.effectiveFishingSeconds)
         if recap.catchCount == 0 {
-            return "\(active) · Empty-handed"
+            return "\(active) · Skunked"
         }
         let label = recap.catchCount == 1 ? "1 catch" : "\(recap.catchCount) catches"
         return "\(active) · \(label)"

@@ -75,7 +75,7 @@ struct AuthView: View {
 
                 Text(
                     viewModel.isRegisterMode
-                        ? "Register to keep your spots, trips, and stories synced securely."
+                        ? "Register to keep your spots and trips synced securely."
                         : "Log in to continue your fishing journal and cloud sync."
                 )
                 .font(.system(size: 14))

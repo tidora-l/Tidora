@@ -1,0 +1,132 @@
+import Foundation
+
+/// Remote-backed Challenges store with a local JSON cache for offline reads.
+@MainActor
+final class RemoteChallengesStore: ChallengesPort {
+    private let remote: ChallengesRemote
+    private let localCache: LocalChallengesStore
+    private var memory: [String: FishingChallenge] = [:]
+
+    init(remote: ChallengesRemote, localCache: LocalChallengesStore = LocalChallengesStore()) {
+        self.remote = remote
+        self.localCache = localCache
+        if let cached = try? localCache.loadChallenges() {
+            for item in cached {
+                memory[item.id] = item
+            }
+        }
+    }
+
+    func refreshLists() async throws -> [FishingChallenge] {
+        async let mineTask = remote.fetchMine()
+        async let discoverTask = remote.fetchDiscover()
+        let mine = try await mineTask
+        let discover = try await discoverTask
+
+        var merged: [String: FishingChallenge] = [:]
+        for item in mine + discover {
+            merged[item.id] = item
+        }
+        let list = Array(merged.values)
+        memory = merged
+        try? localCache.replaceAllChallenges(list)
+        return list
+    }
+
+    func createChallenge(_ payload: ChallengeCreatePayload) async throws -> FishingChallenge {
+        let challenge = try await remote.create(payload)
+        remember(challenge)
+        return challenge
+    }
+
+    func join(inviteCode: String, displayName: String) async throws -> FishingChallenge {
+        let challenge = try await remote.join(inviteCode: inviteCode, displayName: displayName)
+        remember(challenge)
+        return challenge
+    }
+
+    func apply(challengeID: String, displayName: String, message: String?) async throws -> FishingChallenge {
+        let challenge = try await remote.apply(
+            challengeID: challengeID,
+            displayName: displayName,
+            message: message
+        )
+        remember(challenge)
+        return challenge
+    }
+
+    func acceptApplication(challengeID: String, applicationID: String) async throws -> FishingChallenge {
+        let challenge = try await remote.acceptApplication(
+            challengeID: challengeID,
+            applicationID: applicationID
+        )
+        remember(challenge)
+        return challenge
+    }
+
+    func declineApplication(challengeID: String, applicationID: String) async throws -> FishingChallenge {
+        let challenge = try await remote.declineApplication(
+            challengeID: challengeID,
+            applicationID: applicationID
+        )
+        remember(challenge)
+        return challenge
+    }
+
+    func confirmRules(challengeID: String) async throws -> FishingChallenge {
+        let challenge = try await remote.confirmRules(challengeID: challengeID)
+        remember(challenge)
+        return challenge
+    }
+
+    func submit(challengeID: String, payload: ChallengeSubmitPayload) async throws -> FishingChallenge {
+        let challenge = try await remote.submit(challengeID: challengeID, payload: payload)
+        remember(challenge)
+        return challenge
+    }
+
+    func cancelChallenge(id: String) async throws -> FishingChallenge {
+        let challenge = try await remote.cancel(challengeID: id)
+        remember(challenge)
+        return challenge
+    }
+
+    func leaveChallenge(id: String) async throws -> FishingChallenge {
+        let challenge = try await remote.leave(challengeID: id)
+        // Leaver is no longer a participant; drop local copy so matchup UI clears.
+        forget(id: id)
+        // Keep host-side snapshot in memory only if somehow same device — refresh will reconcile.
+        _ = challenge
+        return challenge
+    }
+
+    func fetchChallenge(id: String) async throws -> FishingChallenge {
+        let challenge = try await remote.fetchChallenge(id: id)
+        remember(challenge)
+        return challenge
+    }
+
+    func cachedChallenge(id: String) -> FishingChallenge? {
+        if let memory = memory[id] {
+            return memory
+        }
+        return try? localCache.challenge(id: id)
+    }
+
+    func cachedList() -> [FishingChallenge] {
+        if !memory.isEmpty {
+            return Array(memory.values)
+        }
+        return (try? localCache.loadChallenges()) ?? []
+    }
+
+    private func remember(_ challenge: FishingChallenge) {
+        memory[challenge.id] = challenge
+        try? localCache.upsertChallenge(challenge)
+    }
+
+    private func forget(id: String) {
+        memory.removeValue(forKey: id)
+        try? localCache.deleteChallenge(id: id)
+    }
+}

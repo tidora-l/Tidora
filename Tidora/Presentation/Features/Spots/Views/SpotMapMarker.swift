@@ -75,8 +75,8 @@ struct SpotMapMarker: View {
                 .fill(WorkbenchTheme.pageBackground)
                 .frame(width: pinSize * 0.72, height: pinSize * 0.72)
             WorkbenchIcon(
-                icon: .fish,
-                size: pinSize * 0.34,
+                icon: .bucket,
+                size: pinSize * 0.48,
                 color: WorkbenchTheme.deepSea.opacity(0.45)
             )
         }

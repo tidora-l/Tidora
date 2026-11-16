@@ -113,6 +113,13 @@ struct TimelineEventItem: Identifiable, Equatable {
     let detail: String
 }
 
+struct ChallengeWorkbenchBanner: Equatable {
+    var challengeID: String
+    var name: String
+    var endsAt: Date
+    var winRuleTitle: String
+}
+
 @Observable
 @MainActor
 final class WorkbenchViewModel {
@@ -122,6 +129,7 @@ final class WorkbenchViewModel {
     private(set) var completedTrip: TripSession?
     private(set) var spots: [FishingSpotRecord] = []
     private(set) var lures: [LureRecord] = []
+    private(set) var challengeBanner: ChallengeWorkbenchBanner?
 
     var selectedSpot: FishingSpotRecord?
     var methodName: String
@@ -187,6 +195,9 @@ final class WorkbenchViewModel {
     private var didRequestHomepageTipThisLaunch = false
     private var didSeedHomepageTipInChat = false
     private var isEndingTrip = false
+
+    /// Fired after a trip is saved as completed (for background cloud sync).
+    var onTripCompleted: (() -> Void)?
 
     init(
         coordinator: TripSessionCoordinator,
@@ -523,6 +534,16 @@ final class WorkbenchViewModel {
                 return
             }
             trip = active
+            if challengeBanner == nil,
+               let challengeID = active.challengeID,
+               let endsAt = active.challengeEndsAt {
+                challengeBanner = ChallengeWorkbenchBanner(
+                    challengeID: challengeID,
+                    name: "Challenge",
+                    endsAt: endsAt,
+                    winRuleTitle: "Most catches"
+                )
+            }
             if active.needsCompletion {
                 phase = .review
                 stopTicker()
@@ -531,9 +552,11 @@ final class WorkbenchViewModel {
             } else if active.status == .paused {
                 phase = .paused
                 startTicker()
+                checkChallengeAutoEnd()
             } else if active.isLive {
                 phase = .fishing
                 startTicker()
+                checkChallengeAutoEnd()
             }
         } catch {
             errorMessage = error.localizedDescription
@@ -912,6 +935,56 @@ final class WorkbenchViewModel {
         startFishing()
     }
 
+    func bindChallengeBanner(_ banner: ChallengeWorkbenchBanner?) {
+        challengeBanner = banner
+        guard var active = trip, active.isLive, let banner else { return }
+        var didChange = false
+        if active.challengeID == nil {
+            active.challengeID = banner.challengeID
+            didChange = true
+        }
+        if active.challengeEndsAt == nil {
+            active.challengeEndsAt = banner.endsAt
+            didChange = true
+        }
+        if didChange {
+            trip = active
+            try? coordinator.persistActiveTrip(active)
+        }
+    }
+
+    /// Opens Workbench ready-to-fish for a live challenge (or binds the banner onto an active trip).
+    func prepareChallengeFishing(_ banner: ChallengeWorkbenchBanner) {
+        bindChallengeBanner(banner)
+        if trip?.isLive == true {
+            return
+        }
+        // Return to the start-fishing surface so both challengers enter the same flow.
+        if phase == .review || phase == .completed {
+            return
+        }
+        phase = .ready
+        errorMessage = nil
+        showToast("Challenge linked · choose method & bait, then start fishing")
+    }
+
+    func clearChallengeBanner() {
+        challengeBanner = nil
+    }
+
+    var resolvedChallengeEndsAt: Date? {
+        challengeBanner?.endsAt ?? trip?.challengeEndsAt
+    }
+
+    var challengeBannerCountdownText: String {
+        guard let endsAt = resolvedChallengeEndsAt else { return "00:00:00" }
+        let remaining = max(0, Int(endsAt.timeIntervalSince(now)))
+        let hours = remaining / 3600
+        let minutes = (remaining % 3600) / 60
+        let seconds = remaining % 60
+        return String(format: "%02d:%02d:%02d", hours, minutes, seconds)
+    }
+
     func startFishing() {
         guard canStartFishing else {
             errorMessage = nil
@@ -919,6 +992,11 @@ final class WorkbenchViewModel {
                 startFishingRequirementHint
                     ?? "Choose a method and bait before starting."
             )
+            return
+        }
+        if let endsAt = resolvedChallengeEndsAt, Date() >= endsAt {
+            errorMessage = nil
+            showToast("This challenge window has already ended.")
             return
         }
         do {
@@ -939,7 +1017,9 @@ final class WorkbenchViewModel {
                     spot: spotRef,
                     methodName: methodName,
                     lure: selectedLure,
-                    baitNote: note.isEmpty ? nil : note
+                    baitNote: note.isEmpty ? nil : note,
+                    challengeID: challengeBanner?.challengeID,
+                    challengeEndsAt: challengeBanner?.endsAt
                 )
             )
             trip = started
@@ -1005,6 +1085,13 @@ final class WorkbenchViewModel {
     }
 
     func saveCatch() {
+        Task { @MainActor in
+            await saveCatchAsync()
+        }
+    }
+
+    @MainActor
+    private func saveCatchAsync() async {
         do {
             let speciesID: String?
             let species: String
@@ -1034,8 +1121,12 @@ final class WorkbenchViewModel {
             let weightKg = CatchMeasurementConverter.weightInputToKg(weightText, system: system)
 
             var photoFileName: String?
+            var photoURL: String?
             if let catchPhotoData {
-                photoFileName = try CatchPhotoStore.saveJPEG(catchPhotoData)
+                let saved = try await CatchPhotoStore.saveJPEG(catchPhotoData)
+                photoFileName = saved.objectPath
+                // Only persist a public URL after a successful remote upload.
+                photoURL = saved.uploaded ? saved.publicURL?.absoluteString : nil
             }
 
             let lure = trip?.currentSegment?.lure
@@ -1056,6 +1147,7 @@ final class WorkbenchViewModel {
                     weightKg: weightKg,
                     photoAssetName: photoFileName == nil ? "paper" : nil,
                     photoFileName: photoFileName,
+                    photoURL: photoURL,
                     caughtAt: caughtAt,
                     methodName: trip?.methodName ?? methodName,
                     baitName: baitName,
@@ -1088,6 +1180,7 @@ final class WorkbenchViewModel {
         do {
             trip = try coordinator.pause()
             phase = .paused
+            startTicker()
         } catch {
             errorMessage = error.localizedDescription
         }
@@ -1103,7 +1196,27 @@ final class WorkbenchViewModel {
         }
     }
 
+    var isChallengeLinkedTrip: Bool {
+        trip?.challengeID != nil || challengeBanner != nil
+    }
+
+    /// Challenge trips end automatically at the challenge deadline — no manual End Trip.
+    var allowsManualEndTrip: Bool {
+        !isChallengeLinkedTrip
+    }
+
     func beginEnding() {
+        guard phase == .fishing || phase == .paused else { return }
+        guard !isEndingTrip else { return }
+        if isChallengeLinkedTrip {
+            // Challenge sessions are closed by the challenge clock, not the angler.
+            checkChallengeAutoEnd(force: true)
+            return
+        }
+        endTripNow(at: Date(), toast: nil)
+    }
+
+    private func endTripNow(at date: Date, toast: String?) {
         guard phase == .fishing || phase == .paused else { return }
         guard !isEndingTrip else { return }
         isEndingTrip = true
@@ -1111,7 +1224,7 @@ final class WorkbenchViewModel {
 
         do {
             errorMessage = nil
-            trip = try coordinator.beginEnding()
+            trip = try coordinator.beginEnding(at: date)
             phase = .review
             stopTicker()
             weatherEditor.resetForNewReview()
@@ -1119,9 +1232,25 @@ final class WorkbenchViewModel {
                 weatherEditor.bindTripID(trip.id)
                 weatherEditor.prepare(for: trip)
             }
+            if let toast {
+                showToast(toast)
+            }
         } catch {
             errorMessage = error.localizedDescription
         }
+    }
+
+    /// Ends a live challenge trip when `endsAt` is reached.
+    func checkChallengeAutoEnd(force: Bool = false) {
+        guard trip?.challengeID != nil || challengeBanner != nil else { return }
+        guard let endsAt = resolvedChallengeEndsAt else { return }
+        guard phase == .fishing || phase == .paused else { return }
+        let moment = Date()
+        guard force || moment >= endsAt else { return }
+        endTripNow(
+            at: min(moment, endsAt),
+            toast: "Challenge window ended · trip closed automatically"
+        )
     }
 
     func keepFishing() {
@@ -1171,6 +1300,7 @@ final class WorkbenchViewModel {
             stopTicker()
             // Saving finishes the trip; reopen from Spots to view boards.
             finishCompleted()
+            onTripCompleted?()
         } catch {
             errorMessage = error.localizedDescription
         }
@@ -1334,8 +1464,9 @@ final class WorkbenchViewModel {
         tickerTask = Task { @MainActor [weak self] in
             while let self, !Task.isCancelled {
                 try? await Task.sleep(nanoseconds: 1_000_000_000)
-                guard self.phase == .fishing else { continue }
+                guard self.phase == .fishing || self.phase == .paused else { continue }
                 self.now = Date()
+                self.checkChallengeAutoEnd()
             }
         }
     }

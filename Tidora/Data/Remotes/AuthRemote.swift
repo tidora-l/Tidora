@@ -52,4 +52,18 @@ final class AuthRemote {
         let envelope = try await apiClient.send(endpoint, as: APIEnvelope<AuthMeDTO>.self)
         return envelope.data.user
     }
+
+    func logout() async throws {
+        let endpoint = APIEndpoint(path: "/api/auth/logout", method: .post)
+        _ = try await apiClient.send(endpoint, as: APIEnvelope<AuthActionDTO>.self)
+    }
+
+    func deleteAccount() async throws {
+        let endpoint = APIEndpoint(path: "/api/auth/account", method: .delete)
+        _ = try await apiClient.send(endpoint, as: APIEnvelope<AuthActionDTO>.self)
+    }
+}
+
+struct AuthActionDTO: Decodable {
+    var ok: Bool?
 }

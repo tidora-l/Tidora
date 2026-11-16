@@ -8,6 +8,12 @@ struct SpotsView: View {
 
     var body: some View {
         ZStack {
+            // Keep the map mounted so its camera is preserved across list toggles.
+            mapExperience
+                .opacity(viewModel.displayMode == .map ? 1 : 0)
+                .allowsHitTesting(viewModel.displayMode == .map)
+                .accessibilityHidden(viewModel.displayMode != .map)
+
             if viewModel.displayMode == .list {
                 SpotListView(viewModel: viewModel) { trip in
                     recapTrip = trip
@@ -16,12 +22,7 @@ struct SpotsView: View {
                     insertion: .move(edge: .trailing).combined(with: .opacity),
                     removal: .move(edge: .trailing).combined(with: .opacity)
                 ))
-            } else {
-                mapExperience
-                    .transition(.asymmetric(
-                        insertion: .move(edge: .leading).combined(with: .opacity),
-                        removal: .move(edge: .leading).combined(with: .opacity)
-                    ))
+                .zIndex(1)
             }
         }
         .hidesTabBar(viewModel.displayMode == .list)

@@ -2,6 +2,7 @@ import SwiftUI
 
 struct RootShellView: View {
     @Bindable var composition: AppComposition
+    @State private var selectedTab = 0
 
     var body: some View {
         Group {
@@ -14,10 +15,19 @@ struct RootShellView: View {
             }
         }
         .animation(.easeInOut(duration: 0.25), value: composition.isAuthenticated)
+        .onAppear {
+            composition.anglerViewModel.onOpenWorkbench = {
+                selectedTab = 0
+            }
+            composition.challengesViewModel.onOpenWorkbench = { challengeID in
+                composition.openChallengeInWorkbench(challengeID: challengeID)
+                selectedTab = 0
+            }
+        }
     }
 
     private var mainTabs: some View {
-        TabView {
+        TabView(selection: $selectedTab) {
             WorkbenchView(
                 viewModel: composition.workbenchViewModel,
                 makePastTripViewModel: composition.makePastTripViewModel
@@ -25,26 +35,31 @@ struct RootShellView: View {
             .tabItem {
                 Label("Workbench", systemImage: "water.waves")
             }
+            .tag(0)
 
-            StoriesView(viewModel: composition.storiesViewModel)
+            ChallengesView(viewModel: composition.challengesViewModel)
                 .tabItem {
-                    Label("Stories", systemImage: "text.bubble")
+                    Label("Challenges", systemImage: "flag.checkered")
                 }
+                .tag(1)
 
             SpotsView(viewModel: composition.spotsViewModel)
                 .tabItem {
                     Label("Spots", systemImage: "mappin.and.ellipse")
                 }
+                .tag(2)
 
             DebriefView(viewModel: composition.debriefViewModel)
                 .tabItem {
                     Label("Insights", systemImage: "chart.line.uptrend.xyaxis")
                 }
+                .tag(3)
 
             AnglerView(viewModel: composition.anglerViewModel)
                 .tabItem {
                     Label("Angler", systemImage: "person.crop.circle")
                 }
+                .tag(4)
         }
         .tint(WorkbenchTheme.mint)
         .dismissKeyboardOnOutsideTap()

@@ -8,6 +8,8 @@ final class CloudSyncCoordinator {
     private let weatherSnapshotStore: WeatherSnapshotPort
     private let aiChatStore: AIChatPort
     private let syncRemote: SyncRemote
+    private let mediaAssetIndex: LocalMediaAssetIndexStore
+    private var lastSyncAt: Date?
 
     init(
         catalog: FishingCatalogPort,
@@ -15,7 +17,8 @@ final class CloudSyncCoordinator {
         storiesStore: StoriesPort,
         weatherSnapshotStore: WeatherSnapshotPort,
         aiChatStore: AIChatPort,
-        syncRemote: SyncRemote
+        syncRemote: SyncRemote,
+        mediaAssetIndex: LocalMediaAssetIndexStore = LocalMediaAssetIndexStore()
     ) {
         self.catalog = catalog
         self.tripStore = tripStore
@@ -23,6 +26,17 @@ final class CloudSyncCoordinator {
         self.weatherSnapshotStore = weatherSnapshotStore
         self.aiChatStore = aiChatStore
         self.syncRemote = syncRemote
+        self.mediaAssetIndex = mediaAssetIndex
+    }
+
+    /// Returns `true` when a sync ran, `false` when skipped by throttle.
+    @discardableResult
+    func syncNowIfNeeded(minInterval: TimeInterval = 60) async throws -> Bool {
+        if let lastSyncAt, Date().timeIntervalSince(lastSyncAt) < minInterval {
+            return false
+        }
+        try await syncNow()
+        return true
     }
 
     func syncNow() async throws {
@@ -46,9 +60,15 @@ final class CloudSyncCoordinator {
 
         try catalog.replaceAllSpots(snapshot.spots)
         try catalog.replaceAllLures(snapshot.lures)
-        try tripStore.replaceAllCompletedTrips(snapshot.trips.filter { $0.status == .completed })
+
+        let hydratedTrips = applyMediaAssets(
+            to: snapshot.trips.filter { $0.status == .completed },
+            mediaAssets: snapshot.mediaAssets ?? []
+        )
+        try tripStore.replaceAllCompletedTrips(hydratedTrips)
         try storiesStore.replaceAllStories(snapshot.stories)
         try aiChatStore.replaceAllMessages(snapshot.aiChatMessages ?? [])
+        try mediaAssetIndex.replaceAll(snapshot.mediaAssets ?? [])
 
         for weather in snapshot.weatherSnapshots where weather.isDraft == false {
             var payload = weather
@@ -56,6 +76,52 @@ final class CloudSyncCoordinator {
                 payload.updatedAt = payload.confirmedAt ?? payload.fetchedAt ?? Date()
             }
             try weatherSnapshotStore.upsertSnapshot(payload)
+        }
+
+        lastSyncAt = Date()
+    }
+
+    /// Fills missing catch `photoURL` from server media_assets when present.
+    private func applyMediaAssets(
+        to trips: [TripSession],
+        mediaAssets: [MediaAsset]
+    ) -> [TripSession] {
+        guard !mediaAssets.isEmpty else { return trips }
+
+        let byCatchID: [String: MediaAsset] = Dictionary(
+            mediaAssets.compactMap { asset -> (String, MediaAsset)? in
+                guard let catchID = asset.catchID, !catchID.isEmpty else { return nil }
+                return (catchID, asset)
+            },
+            uniquingKeysWith: { _, latest in latest }
+        )
+        let byTripPath: [String: MediaAsset] = Dictionary(
+            mediaAssets.map { ("\($0.tripID)|\($0.objectPath)", $0) },
+            uniquingKeysWith: { _, latest in latest }
+        )
+
+        return trips.map { trip in
+            var next = trip
+            next.catches = trip.catches.map { entry in
+                var catchEntry = entry
+                if let url = catchEntry.photoURL, !url.isEmpty {
+                    return catchEntry
+                }
+                if let asset = byCatchID[entry.id], !asset.publicURL.isEmpty {
+                    catchEntry.photoURL = asset.publicURL
+                    if catchEntry.photoFileName == nil || catchEntry.photoFileName?.isEmpty == true {
+                        catchEntry.photoFileName = asset.objectPath
+                    }
+                    return catchEntry
+                }
+                if let path = entry.photoFileName,
+                   let asset = byTripPath["\(trip.id)|\(path)"],
+                   !asset.publicURL.isEmpty {
+                    catchEntry.photoURL = asset.publicURL
+                }
+                return catchEntry
+            }
+            return next
         }
     }
 }

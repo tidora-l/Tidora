@@ -6,7 +6,7 @@ final class LocalJSONFileStore {
     private let encoder: JSONEncoder
     private let decoder: JSONDecoder
 
-    init(fileManager: FileManager = .default) {
+    init(fileManager: FileManager = FileManager()) {
         self.fileManager = fileManager
         let documents = fileManager.urls(for: .documentDirectory, in: .userDomainMask).first!
         folderURL = documents.appendingPathComponent("TidoraLocalData", isDirectory: true)

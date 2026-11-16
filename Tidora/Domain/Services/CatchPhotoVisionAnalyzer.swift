@@ -23,9 +23,9 @@ enum CatchPhotoVisionAnalyzer {
         image: UIImage,
         measuredLengthCm: Double? = nil
     ) async -> CatchPhotoAnalysisResult {
-        await Task.detached(priority: .userInitiated) {
-            analyzeSync(image: image, measuredLengthCm: measuredLengthCm)
-        }.value
+        // Keep analysis on the main actor (project default isolation) so UIImage/Vision
+        // asset access stays isolation-safe under SWIFT_DEFAULT_ACTOR_ISOLATION=MainActor.
+        analyzeSync(image: image, measuredLengthCm: measuredLengthCm)
     }
 
     private static func analyzeSync(

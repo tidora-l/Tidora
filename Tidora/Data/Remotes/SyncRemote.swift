@@ -16,6 +16,7 @@ struct SyncSnapshotDTO: Decodable {
     var weatherSnapshots: [WeatherSnapshotPayload]
     var stories: [FishingStory]
     var aiChatMessages: [FishingChatMessageItem]?
+    var mediaAssets: [MediaAsset]?
 }
 
 final class SyncRemote {

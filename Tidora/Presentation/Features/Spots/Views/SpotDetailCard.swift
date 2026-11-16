@@ -35,7 +35,7 @@ struct SpotDetailCard: View {
                     if let asset = SpotsTripVisuals.firstCatchAssetName(for: trip) {
                         SpeciesIllustrationView(assetName: asset, size: 56)
                     } else {
-                        WorkbenchIcon(icon: .fish, size: 26, color: WorkbenchTheme.deepSea.opacity(0.4))
+                        WorkbenchIcon(icon: .bucket, size: 36, color: WorkbenchTheme.deepSea.opacity(0.4))
                     }
                 }
 
@@ -90,7 +90,7 @@ struct SpotDetailCard: View {
     private var statsLine: String {
         let active = DurationText.format(recap.effectiveFishingSeconds)
         if recap.catchCount == 0 {
-            return "\(active) active · Empty-handed"
+            return "\(active) active · Skunked"
         }
         let label = recap.catchCount == 1 ? "1 catch" : "\(recap.catchCount) catches"
         return "\(active) active · \(label)"

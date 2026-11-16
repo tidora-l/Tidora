@@ -4,6 +4,7 @@ struct SpeciesCatalogPicker: View {
     let selectedSpeciesID: String?
     let isUnknownSelected: Bool
     let isOtherSelected: Bool
+    var showsUnknownOption: Bool = true
     var onSelectSpecies: (FishSpecies) -> Void
     var onSelectUnknown: () -> Void
     var onSelectOther: () -> Void
@@ -25,10 +26,9 @@ struct SpeciesCatalogPicker: View {
     private var showsSpecialOptions: Bool {
         let query = searchText.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
         if query.isEmpty { return true }
-        return "unknown species".contains(query)
-            || "other species".contains(query)
-            || "other".contains(query)
-            || "unknown".contains(query)
+        let matchesOther = "other species".contains(query) || "other".contains(query)
+        let matchesUnknown = "unknown species".contains(query) || "unknown".contains(query)
+        return matchesOther || (showsUnknownOption && matchesUnknown)
     }
 
     var body: some View {
@@ -43,7 +43,9 @@ struct SpeciesCatalogPicker: View {
                     VStack(alignment: .leading, spacing: 18) {
                         if showsSpecialOptions {
                             VStack(spacing: 8) {
-                                unknownRow
+                                if showsUnknownOption {
+                                    unknownRow
+                                }
                                 otherRow
                             }
                         }
