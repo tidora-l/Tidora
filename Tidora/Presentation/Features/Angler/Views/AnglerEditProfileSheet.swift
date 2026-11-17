@@ -90,7 +90,9 @@ struct AnglerEditProfileSheet: View {
                 .resizable()
                 .scaledToFill()
         } else {
-            PaperPlaceholderImage()
+            Image("icon-app")
+                .resizable()
+                .scaledToFill()
         }
     }
 }

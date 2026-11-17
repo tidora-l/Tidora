@@ -13,6 +13,11 @@ struct ChallengeDetailView: View {
     @State private var pulse = false
     @State private var confirmCancel = false
     @State private var confirmLeave = false
+    @State private var participantSheetTarget: ChallengeParticipant?
+    @State private var confirmKick = false
+    @State private var confirmBlock = false
+    @State private var confirmReport = false
+    @State private var reportReason = "Harassment"
 
     private var challenge: FishingChallenge? {
         viewModel.challenges.first { $0.id == challengeID }
@@ -28,25 +33,21 @@ struct ChallengeDetailView: View {
             }
         }
         .background(WorkbenchTheme.pageBackground.ignoresSafeArea())
-        .navigationBarTitleDisplayMode(.inline)
-        .navigationBarBackButtonHidden(locksToMatchup)
-        .toolbar {
-            ToolbarItem(placement: .principal) {
-                Text("Challenge")
-                    .font(.system(size: 16, weight: .semibold, design: .serif))
-                    .foregroundStyle(WorkbenchTheme.ink)
-            }
-            if locksToMatchup, onOpenRecords != nil {
-                ToolbarItem(placement: .topBarTrailing) {
-                    Button {
-                        onOpenRecords?()
-                    } label: {
-                        Image(systemName: "list.bullet.rectangle")
-                            .font(.system(size: 15, weight: .semibold))
-                            .foregroundStyle(WorkbenchTheme.deepSea)
-                    }
-                    .accessibilityLabel("Challenge Records")
+        .tidoraSubpage("Challenge", eyebrow: "MATCHUP", showsBack: !locksToMatchup) {
+            if locksToMatchup, let onOpenRecords {
+                Button {
+                    onOpenRecords()
+                } label: {
+                    Image(systemName: "list.bullet.rectangle")
+                        .font(.system(size: 16, weight: .semibold))
+                        .foregroundStyle(WorkbenchTheme.deepSea)
+                        .frame(width: 40, height: 40)
+                        .background(WorkbenchTheme.surface)
+                        .clipShape(Circle())
+                        .overlay(Circle().stroke(WorkbenchTheme.hairline, lineWidth: 1))
                 }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Challenge Records")
             }
         }
         .task {
@@ -79,6 +80,108 @@ struct ChallengeDetailView: View {
             }
         } message: {
             Text("You will leave this matchup. You can only leave before you start fishing.")
+        }
+        .confirmationDialog(
+            participantSheetTitle,
+            isPresented: Binding(
+                get: { participantSheetTarget != nil },
+                set: { if !$0 { participantSheetTarget = nil } }
+            ),
+            titleVisibility: .visible
+        ) {
+            if let target = participantSheetTarget,
+               let challenge,
+               canKick(target, in: challenge) {
+                Button("Kick from challenge", role: .destructive) {
+                    confirmKick = true
+                }
+            }
+            if participantSheetTarget != nil {
+                Button("Block", role: .destructive) {
+                    confirmBlock = true
+                }
+                Button("Report…", role: .destructive) {
+                    confirmReport = true
+                }
+            }
+            Button("Cancel", role: .cancel) {
+                participantSheetTarget = nil
+            }
+        } message: {
+            Text("Manage this angler for the current matchup.")
+        }
+        .alert("Remove participant?", isPresented: $confirmKick) {
+            Button("Keep", role: .cancel) {}
+            Button("Kick", role: .destructive) {
+                guard let target = participantSheetTarget else { return }
+                Task {
+                    await viewModel.kickParticipant(challengeID: challengeID, userID: target.id)
+                    participantSheetTarget = nil
+                }
+            }
+        } message: {
+            Text("They will leave this matchup. You can invite someone else afterward.")
+        }
+        .alert("Block this angler?", isPresented: $confirmBlock) {
+            Button("Cancel", role: .cancel) {}
+            Button("Block", role: .destructive) {
+                guard let target = participantSheetTarget else { return }
+                Task {
+                    await viewModel.blockUser(userID: target.id)
+                    if let challenge, canKick(target, in: challenge) {
+                        await viewModel.kickParticipant(challengeID: challengeID, userID: target.id)
+                    }
+                    participantSheetTarget = nil
+                }
+            }
+        } message: {
+            Text("Blocked anglers are hidden from social features. If you are the host, they are also removed from this matchup.")
+        }
+        .confirmationDialog("Report reason", isPresented: $confirmReport, titleVisibility: .visible) {
+            ForEach(["Harassment", "Cheating", "Spam", "Other"], id: \.self) { reason in
+                Button(reason, role: .destructive) {
+                    reportReason = reason
+                    guard let target = participantSheetTarget else { return }
+                    Task {
+                        await viewModel.reportUser(userID: target.id, reason: reason)
+                        participantSheetTarget = nil
+                    }
+                }
+            }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text("Reports are reviewed by Tidora. False reports may affect your account.")
+        }
+    }
+
+    private var participantSheetTitle: String {
+        if let name = participantSheetTarget?.displayName, !name.isEmpty {
+            return name
+        }
+        return "Opponent"
+    }
+
+    private func canKick(_ target: ChallengeParticipant, in challenge: FishingChallenge) -> Bool {
+        guard challenge.hostUserID == viewModel.currentUserID else { return false }
+        guard target.id != viewModel.currentUserID else { return false }
+        guard target.role != .host else { return false }
+        let status = challenge.lifecycleStatus(at: tick)
+        switch status {
+        case .recruiting, .upcoming:
+            return true
+        default:
+            return false
+        }
+    }
+
+    private func canManageOpponent(in challenge: FishingChallenge) -> Bool {
+        guard challenge.challenger != nil else { return false }
+        let status = challenge.lifecycleStatus(at: tick)
+        switch status {
+        case .recruiting, .upcoming, .live, .awaitingResults, .completed:
+            return true
+        case .cancelled:
+            return false
         }
     }
 
@@ -155,6 +258,7 @@ struct ChallengeDetailView: View {
             countdownBlock(challenge, status: status)
 
             matchupArena(
+                challenge: challenge,
                 host: host,
                 challenger: challenger,
                 showOpponent: showOpponent,

@@ -107,17 +107,18 @@ final class CloudSyncCoordinator {
                 if let url = catchEntry.photoURL, !url.isEmpty {
                     return catchEntry
                 }
-                if let asset = byCatchID[entry.id], !asset.publicURL.isEmpty {
-                    catchEntry.photoURL = asset.publicURL
-                    if catchEntry.photoFileName == nil || catchEntry.photoFileName?.isEmpty == true {
-                        catchEntry.photoFileName = asset.objectPath
+                if let asset = byCatchID[entry.id],
+                   let url = CatchEntry.normalizedPhotoPath(asset.publicURL) {
+                    catchEntry.photoURL = url
+                    if catchEntry.photoFileName == nil {
+                        catchEntry.photoFileName = CatchEntry.normalizedPhotoPath(asset.objectPath)
                     }
                     return catchEntry
                 }
                 if let path = entry.photoFileName,
                    let asset = byTripPath["\(trip.id)|\(path)"],
-                   !asset.publicURL.isEmpty {
-                    catchEntry.photoURL = asset.publicURL
+                   let url = CatchEntry.normalizedPhotoPath(asset.publicURL) {
+                    catchEntry.photoURL = url
                 }
                 return catchEntry
             }

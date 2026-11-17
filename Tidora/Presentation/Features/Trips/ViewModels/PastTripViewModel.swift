@@ -40,7 +40,7 @@ final class PastTripViewModel {
                     quantity: 1,
                     lengthCm: nil,
                     weightKg: nil,
-                    photoAssetName: "paper",
+                    photoAssetName: nil,
                     photoFileName: nil,
                     caughtAt: startedAt.addingTimeInterval(60),
                     lureSegmentID: unknownSegmentID,

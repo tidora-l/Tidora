@@ -36,6 +36,7 @@ protocol ChallengesPort {
     func submit(challengeID: String, payload: ChallengeSubmitPayload) async throws -> FishingChallenge
     func cancelChallenge(id: String) async throws -> FishingChallenge
     func leaveChallenge(id: String) async throws -> FishingChallenge
+    func kickParticipant(challengeID: String, userID: String) async throws -> FishingChallenge
     func fetchChallenge(id: String) async throws -> FishingChallenge
     /// In-memory / local cache lookup (no network).
     func cachedChallenge(id: String) -> FishingChallenge?

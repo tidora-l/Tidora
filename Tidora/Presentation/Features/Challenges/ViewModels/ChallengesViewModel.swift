@@ -55,18 +55,21 @@ final class ChallengesViewModel {
     private let tripStore: TripSessionPort
     private let authProfileStore: AuthProfileStore
     private let preferences: PreferencesStore
+    private let socialRemote: SocialRemote?
     private let localAvatarFile = "angler_avatar.jpg"
 
     init(
         challengesStore: ChallengesPort,
         tripStore: TripSessionPort,
         authProfileStore: AuthProfileStore,
-        preferences: PreferencesStore
+        preferences: PreferencesStore,
+        socialRemote: SocialRemote? = nil
     ) {
         self.challengesStore = challengesStore
         self.tripStore = tripStore
         self.authProfileStore = authProfileStore
         self.preferences = preferences
+        self.socialRemote = socialRemote
     }
 
     var isSignedIn: Bool {
@@ -381,6 +384,51 @@ final class ChallengesViewModel {
             }
             await refresh()
             toastMessage = "Left challenge"
+        } catch {
+            errorMessage = error.localizedDescription
+        }
+    }
+
+    func kickParticipant(challengeID: String, userID: String) async {
+        guard requireAuth() else { return }
+        isBusy = true
+        defer { isBusy = false }
+        do {
+            _ = try await challengesStore.kickParticipant(challengeID: challengeID, userID: userID)
+            await refresh()
+            toastMessage = "Participant removed"
+        } catch {
+            errorMessage = error.localizedDescription
+        }
+    }
+
+    func blockUser(userID: String) async {
+        guard requireAuth() else { return }
+        guard let socialRemote else {
+            errorMessage = "Social actions are unavailable."
+            return
+        }
+        isBusy = true
+        defer { isBusy = false }
+        do {
+            _ = try await socialRemote.block(userID: userID)
+            toastMessage = "User blocked"
+        } catch {
+            errorMessage = error.localizedDescription
+        }
+    }
+
+    func reportUser(userID: String, reason: String) async {
+        guard requireAuth() else { return }
+        guard let socialRemote else {
+            errorMessage = "Social actions are unavailable."
+            return
+        }
+        isBusy = true
+        defer { isBusy = false }
+        do {
+            try await socialRemote.report(userID: userID, reason: reason, details: nil)
+            toastMessage = "Report submitted"
         } catch {
             errorMessage = error.localizedDescription
         }

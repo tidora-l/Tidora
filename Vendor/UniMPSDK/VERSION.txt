@@ -1,0 +1,5 @@
+SDK_ID=5.24
+HBuilderX_CHANGELOG=5.24.2026081301
+SOURCE_URL=https://web-ext-storage.dcloud.net.cn/unimpsdk/ios/UniMPSDK_iOS@5.24.zip
+DOC=https://nativesupport.dcloud.net.cn/UniMPDocs/UseSdk/ios.html
+NOTE=CocoaPods gitcode tags currently stop at 5.15; this local Vendor package is the official 5.24 zip Core (+XHR/Log).

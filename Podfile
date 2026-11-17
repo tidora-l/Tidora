@@ -7,6 +7,15 @@ target 'Tidora' do
   pod 'KeychainAccess'
   pod 'Adjust/AdjustWebBridge', '~> 5.7.0'
   pod 'lottie-ios', '~> 4.5'
+  pod 'AgoraRtcEngine_Special_iOS', '4.5.3.6'
+
+  # UniMP 5.24 — local package from official zip UniMPSDK_iOS@5.24.zip
+  # (gitcode CocoaPods tags currently only publish up to 5.15; do not pin a guessed 5.24 tag)
+  pod 'unimp', :path => './Vendor/UniMPSDK', :subspecs => [
+    'Core',
+    'XMLHttpRequest',
+    'Log',
+  ]
 end
 
 post_install do |installer|

@@ -11,6 +11,7 @@ struct ReviewMetricDetailOverlay: View {
     let kind: ReviewMetricDetailKind
     let trip: TripSession
     var onClose: () -> Void
+    @State private var photoPlayerSession: MediaPhotoPlayerSession?
 
     private var measurementSystem: MeasurementSystemPreference {
         MeasurementSystemPreference.resolved(from: UserDefaultsPreferencesStore())
@@ -62,7 +63,9 @@ struct ReviewMetricDetailOverlay: View {
             .shadow(color: .black.opacity(0.18), radius: 24, y: 10)
             .padding(.horizontal, 28)
             .transition(.scale(scale: 0.92).combined(with: .opacity))
+            .allowsHitTesting(photoPlayerSession == nil)
         }
+        .mediaPhotoPlayer(session: $photoPlayerSession)
     }
 
     private var title: String {
@@ -142,17 +145,35 @@ struct ReviewMetricDetailOverlay: View {
         let illustration = FishSpeciesCatalog.illustrationAssetName(for: entry)
         ZStack {
             WorkbenchTheme.pageBackground
-            if entry.photoFileName?.isEmpty == false || entry.photoAssetName != nil {
-                CatchPhotoImage(
-                    fileName: entry.photoFileName,
-                    photoURL: entry.photoURL,
-                    assetName: entry.photoAssetName,
-                    contentMode: .fit
-                )
-                .padding(8)
+            if entry.hasRealPhoto {
+                Button {
+                    openPhotoPlayer(startingAt: entry.id)
+                } label: {
+                    CatchPhotoImage(
+                        fileName: entry.photoFileName,
+                        photoURL: entry.photoURL,
+                        assetName: entry.photoAssetName,
+                        contentMode: .fit
+                    )
+                    .padding(8)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("View photo")
             } else {
                 SpeciesIllustrationView(assetName: illustration, size: 88)
             }
+        }
+    }
+
+    private func openPhotoPlayer(startingAt catchID: String) {
+        let items = MediaPhotoItem.from(catchEntries: trip.catches)
+        guard !items.isEmpty else { return }
+        withAnimation(.easeInOut(duration: 0.22)) {
+            photoPlayerSession = MediaPhotoPlayerSession(
+                items: items,
+                initialItemID: catchID
+            )
         }
     }
 

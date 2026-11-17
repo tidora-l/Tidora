@@ -156,9 +156,9 @@ struct CatchEntry: Codable, Equatable, Identifiable {
         self.quantity = max(1, quantity)
         self.lengthCm = lengthCm
         self.weightKg = weightKg
-        self.photoAssetName = photoAssetName
-        self.photoFileName = photoFileName
-        self.photoURL = photoURL
+        self.photoAssetName = Self.normalizedPhotoAssetName(photoAssetName)
+        self.photoFileName = Self.normalizedPhotoPath(photoFileName)
+        self.photoURL = Self.normalizedPhotoPath(photoURL)
         self.caughtAt = caughtAt
         self.lureSegmentID = lureSegmentID
         self.methodName = methodName
@@ -175,14 +175,48 @@ struct CatchEntry: Codable, Equatable, Identifiable {
         quantity = max(1, try container.decodeIfPresent(Int.self, forKey: .quantity) ?? 1)
         lengthCm = try container.decodeIfPresent(Double.self, forKey: .lengthCm)
         weightKg = try container.decodeIfPresent(Double.self, forKey: .weightKg)
-        photoAssetName = try container.decodeIfPresent(String.self, forKey: .photoAssetName)
-        photoFileName = try container.decodeIfPresent(String.self, forKey: .photoFileName)
-        photoURL = try container.decodeIfPresent(String.self, forKey: .photoURL)
+        photoAssetName = Self.normalizedPhotoAssetName(
+            try container.decodeIfPresent(String.self, forKey: .photoAssetName)
+        )
+        photoFileName = Self.normalizedPhotoPath(
+            try container.decodeIfPresent(String.self, forKey: .photoFileName)
+        )
+        photoURL = Self.normalizedPhotoPath(
+            try container.decodeIfPresent(String.self, forKey: .photoURL)
+        )
         caughtAt = try container.decode(Date.self, forKey: .caughtAt)
         lureSegmentID = try container.decode(String.self, forKey: .lureSegmentID)
         methodName = try container.decodeIfPresent(String.self, forKey: .methodName)
         baitName = try container.decodeIfPresent(String.self, forKey: .baitName)
         baitCategoryID = try container.decodeIfPresent(String.self, forKey: .baitCategoryID)
+    }
+
+    /// Real catch photo only — ignores the legacy "paper" placeholder asset.
+    var hasRealPhoto: Bool {
+        if let photoFileName, !photoFileName.isEmpty { return true }
+        if let photoURL, !photoURL.isEmpty { return true }
+        return false
+    }
+
+    /// Empty / whitespace / legacy "paper" become nil.
+    static func normalizedPhotoAssetName(_ value: String?) -> String? {
+        guard let trimmed = value?.trimmingCharacters(in: .whitespacesAndNewlines),
+              !trimmed.isEmpty,
+              trimmed != "paper"
+        else {
+            return nil
+        }
+        return trimmed
+    }
+
+    /// Empty / whitespace become nil.
+    static func normalizedPhotoPath(_ value: String?) -> String? {
+        guard let trimmed = value?.trimmingCharacters(in: .whitespacesAndNewlines),
+              !trimmed.isEmpty
+        else {
+            return nil
+        }
+        return trimmed
     }
 }
 
@@ -206,13 +240,15 @@ struct TripSession: Codable, Equatable, Identifiable {
     var challengeID: String?
     /// Challenge window end used to auto-close the trip.
     var challengeEndsAt: Date?
+    /// When true, every catch logged on this challenge trip must include a real photo.
+    var challengeRequiresCatchPhoto: Bool
     var updatedAt: Date
 
     enum CodingKeys: String, CodingKey {
         case id, status, spot, methodName, startedAt, endedAt
         case segments, methodSegments, pauses, catches
         case weatherNote, tideNote, notes, isPastTripEntry, hasUnknownLureTiming
-        case challengeID, challengeEndsAt, updatedAt
+        case challengeID, challengeEndsAt, challengeRequiresCatchPhoto, updatedAt
     }
 
     init(
@@ -233,6 +269,7 @@ struct TripSession: Codable, Equatable, Identifiable {
         hasUnknownLureTiming: Bool,
         challengeID: String? = nil,
         challengeEndsAt: Date? = nil,
+        challengeRequiresCatchPhoto: Bool = false,
         updatedAt: Date = Date()
     ) {
         self.id = id
@@ -252,6 +289,7 @@ struct TripSession: Codable, Equatable, Identifiable {
         self.hasUnknownLureTiming = hasUnknownLureTiming
         self.challengeID = challengeID
         self.challengeEndsAt = challengeEndsAt
+        self.challengeRequiresCatchPhoto = challengeRequiresCatchPhoto
         self.updatedAt = updatedAt
     }
 
@@ -274,6 +312,7 @@ struct TripSession: Codable, Equatable, Identifiable {
         hasUnknownLureTiming = try container.decodeIfPresent(Bool.self, forKey: .hasUnknownLureTiming) ?? false
         challengeID = try container.decodeIfPresent(String.self, forKey: .challengeID)
         challengeEndsAt = try container.decodeIfPresent(Date.self, forKey: .challengeEndsAt)
+        challengeRequiresCatchPhoto = try container.decodeIfPresent(Bool.self, forKey: .challengeRequiresCatchPhoto) ?? false
         updatedAt = try container.decodeIfPresent(Date.self, forKey: .updatedAt)
             ?? endedAt
             ?? startedAt

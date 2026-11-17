@@ -118,6 +118,7 @@ struct ChallengeWorkbenchBanner: Equatable {
     var name: String
     var endsAt: Date
     var winRuleTitle: String
+    var requiresCatchPhoto: Bool = false
 }
 
 @Observable
@@ -541,7 +542,8 @@ final class WorkbenchViewModel {
                     challengeID: challengeID,
                     name: "Challenge",
                     endsAt: endsAt,
-                    winRuleTitle: "Most catches"
+                    winRuleTitle: "Most catches",
+                    requiresCatchPhoto: active.challengeRequiresCatchPhoto
                 )
             }
             if active.needsCompletion {
@@ -947,10 +949,19 @@ final class WorkbenchViewModel {
             active.challengeEndsAt = banner.endsAt
             didChange = true
         }
+        if banner.requiresCatchPhoto, !active.challengeRequiresCatchPhoto {
+            active.challengeRequiresCatchPhoto = true
+            didChange = true
+        }
         if didChange {
             trip = active
             try? coordinator.persistActiveTrip(active)
         }
+    }
+
+    /// Challenge rule: catch logging must include a real photo.
+    var requiresCatchPhotoForChallenge: Bool {
+        challengeBanner?.requiresCatchPhoto == true || trip?.challengeRequiresCatchPhoto == true
     }
 
     /// Opens Workbench ready-to-fish for a live challenge (or binds the banner onto an active trip).
@@ -1019,7 +1030,8 @@ final class WorkbenchViewModel {
                     lure: selectedLure,
                     baitNote: note.isEmpty ? nil : note,
                     challengeID: challengeBanner?.challengeID,
-                    challengeEndsAt: challengeBanner?.endsAt
+                    challengeEndsAt: challengeBanner?.endsAt,
+                    challengeRequiresCatchPhoto: challengeBanner?.requiresCatchPhoto ?? false
                 )
             )
             trip = started
@@ -1129,6 +1141,11 @@ final class WorkbenchViewModel {
                 photoURL = saved.uploaded ? saved.publicURL?.absoluteString : nil
             }
 
+            if requiresCatchPhotoForChallenge, photoFileName == nil {
+                errorMessage = "This challenge requires a catch photo."
+                return
+            }
+
             let lure = trip?.currentSegment?.lure
             let baitName: String? = {
                 guard let lure else { return nil }
@@ -1145,7 +1162,7 @@ final class WorkbenchViewModel {
                     quantity: prefersCount ? quantity : 1,
                     lengthCm: lengthCm,
                     weightKg: weightKg,
-                    photoAssetName: photoFileName == nil ? "paper" : nil,
+                    photoAssetName: nil,
                     photoFileName: photoFileName,
                     photoURL: photoURL,
                     caughtAt: caughtAt,

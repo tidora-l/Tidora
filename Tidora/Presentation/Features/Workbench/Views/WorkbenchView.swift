@@ -577,7 +577,7 @@ struct WorkbenchView: View {
                         .frame(width: 88, height: 72)
 
                     Group {
-                        if entry.photoFileName?.isEmpty == false || entry.photoAssetName != nil {
+                        if entry.hasRealPhoto {
                             CatchPhotoImage(
                                 fileName: entry.photoFileName,
                                 photoURL: entry.photoURL,

@@ -10,16 +10,31 @@ struct AnglerAccountMeetupsView: View {
         List {
             Section {
                 if viewModel.isSignedIn {
-                    LabeledContent("Name", value: viewModel.displayName)
+                    AnglerSettingsIconRow(
+                        icon: "person.fill",
+                        tint: WorkbenchTheme.deepSea,
+                        title: "Name",
+                        value: viewModel.displayName
+                    )
                     if !viewModel.accountEmail.isEmpty {
-                        LabeledContent("Email", value: viewModel.accountEmail)
+                        AnglerSettingsIconRow(
+                            icon: "envelope.fill",
+                            tint: WorkbenchTheme.deepSea,
+                            title: "Email",
+                            value: viewModel.accountEmail
+                        )
                     }
                     Button {
                         viewModel.syncNow()
                     } label: {
-                        HStack {
-                            Text("Sync Now")
-                            Spacer()
+                        AnglerSettingsIconRow(
+                            icon: "arrow.triangle.2.circlepath",
+                            tint: WorkbenchTheme.mint,
+                            title: "Sync Now",
+                            value: viewModel.isSyncing ? "Syncing…" : nil,
+                            showsChevron: false,
+                            titleColor: WorkbenchTheme.deepSea
+                        ) {
                             if viewModel.isSyncing {
                                 ProgressView().controlSize(.small)
                             }
@@ -33,9 +48,13 @@ struct AnglerAccountMeetupsView: View {
                             .foregroundStyle(.secondary)
                     }
                 } else {
-                    Text("Sign in to sync trips and join meetups.")
-                        .foregroundStyle(.secondary)
-                    Text("Sign in with Apple is coming in a later release. Use email login from the welcome screen for now.")
+                    AnglerSettingsIconRow(
+                        icon: "person.crop.circle.badge.questionmark",
+                        tint: WorkbenchTheme.secondary,
+                        title: "Not signed in",
+                        value: "Use email login from the welcome screen"
+                    )
+                    Text("Sign in with Apple is coming in a later release.")
                         .font(.footnote)
                         .foregroundStyle(.secondary)
                 }
@@ -50,10 +69,21 @@ struct AnglerAccountMeetupsView: View {
             }
 
             Section("Meetups") {
-                Text("My Meetups")
-                Text("Meetup invites and schedules will appear here.")
-                    .font(.footnote)
-                    .foregroundStyle(.secondary)
+                AnglerSettingsIconRow(
+                    icon: "person.3.fill",
+                    tint: WorkbenchTheme.amber,
+                    title: "My Meetups",
+                    value: "Coming soon",
+                    showsChevron: false
+                )
+                Label {
+                    Text("Meetup invites and schedules will appear here.")
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                } icon: {
+                    Image(systemName: "calendar.badge.clock")
+                        .foregroundStyle(WorkbenchTheme.secondary)
+                }
             }
 
             if viewModel.isSignedIn {
@@ -61,34 +91,44 @@ struct AnglerAccountMeetupsView: View {
                     Button {
                         showLogoutConfirm = true
                     } label: {
-                        HStack {
-                            Text("Log Out")
-                            Spacer()
+                        AnglerSettingsIconRow(
+                            icon: "rectangle.portrait.and.arrow.right",
+                            tint: Color.red.opacity(0.85),
+                            title: "Log Out",
+                            showsChevron: false,
+                            titleColor: .red
+                        ) {
                             if viewModel.isLoggingOut {
                                 ProgressView().controlSize(.small)
                             }
                         }
                     }
-                    .foregroundStyle(.red)
                     .disabled(viewModel.isLoggingOut || viewModel.isDeletingAccount)
                 } footer: {
                     Text("Log out invalidates this session on the server and clears the signed-in state on this iPhone. Local trip records are kept.")
                 }
 
                 Section {
-                    Toggle("Also clear local trip records", isOn: $clearLocalOnDelete)
+                    Toggle(isOn: $clearLocalOnDelete) {
+                        Label("Also clear local trip records", systemImage: "internaldrive")
+                    }
+                    .tint(WorkbenchTheme.mint)
+
                     Button {
                         showDeleteConfirm = true
                     } label: {
-                        HStack {
-                            Text("Delete Account")
-                            Spacer()
+                        AnglerSettingsIconRow(
+                            icon: "trash.fill",
+                            tint: Color.red.opacity(0.85),
+                            title: "Delete Account",
+                            showsChevron: false,
+                            titleColor: .red
+                        ) {
                             if viewModel.isDeletingAccount {
                                 ProgressView().controlSize(.small)
                             }
                         }
                     }
-                    .foregroundStyle(.red)
                     .disabled(viewModel.isLoggingOut || viewModel.isDeletingAccount)
                 } header: {
                     Text("Delete Account")
@@ -97,9 +137,8 @@ struct AnglerAccountMeetupsView: View {
                 }
             }
         }
-        .navigationTitle("Account & Meetups")
-        .navigationBarTitleDisplayMode(.inline)
-        .toolbar(.visible, for: .navigationBar)
+        .scrollContentBackground(.hidden)
+        .tidoraSubpage("Account & Meetups", eyebrow: "ANGLER")
         .confirmationDialog("Log out of Tidora?", isPresented: $showLogoutConfirm, titleVisibility: .visible) {
             Button("Log Out", role: .destructive) {
                 viewModel.logout()
@@ -135,30 +174,62 @@ struct AnglerPrivacyDataView: View {
     var body: some View {
         List {
             Section("Privacy") {
-                Text("Trip records stay private by default on this iPhone.")
-                Text("When you share a spot, exact coordinates can be reduced before publishing.")
-                    .font(.footnote)
-                    .foregroundStyle(.secondary)
+                AnglerSettingsIconRow(
+                    icon: "lock.shield.fill",
+                    tint: WorkbenchTheme.deepSea,
+                    title: "Private by default",
+                    value: "Trip records stay on this iPhone",
+                    showsChevron: false
+                )
+                AnglerSettingsIconRow(
+                    icon: "mappin.and.ellipse",
+                    tint: WorkbenchTheme.amber,
+                    title: "Shared spots",
+                    value: "Exact coordinates can be reduced before publishing",
+                    showsChevron: false
+                )
             }
 
             Section {
-                Text("Your journal is stored on this iPhone.")
+                AnglerSettingsIconRow(
+                    icon: "iphone",
+                    tint: WorkbenchTheme.deepSea,
+                    title: "On-device journal",
+                    value: "Stored on this iPhone",
+                    showsChevron: false
+                )
                 if viewModel.isSignedIn {
-                    Text("Signed-in sync may upload completed trips to your Tidora account.")
-                        .font(.footnote)
-                        .foregroundStyle(.secondary)
+                    AnglerSettingsIconRow(
+                        icon: "icloud.fill",
+                        tint: WorkbenchTheme.mint,
+                        title: "Cloud sync",
+                        value: "Completed trips may upload to your account",
+                        showsChevron: false
+                    )
                 } else {
-                    Text("You are not signed in, so cloud sync is off.")
-                        .font(.footnote)
-                        .foregroundStyle(.secondary)
+                    AnglerSettingsIconRow(
+                        icon: "icloud.slash",
+                        tint: WorkbenchTheme.secondary,
+                        title: "Cloud sync",
+                        value: "Off while signed out",
+                        showsChevron: false
+                    )
                 }
             } header: {
                 Text("Storage")
             }
 
             Section {
-                Button("Clear Local Trip Records", role: .destructive) {
+                Button(role: .destructive) {
                     showClearConfirm = true
+                } label: {
+                    AnglerSettingsIconRow(
+                        icon: "trash.fill",
+                        tint: Color.red.opacity(0.85),
+                        title: "Clear Local Trip Records",
+                        showsChevron: false,
+                        titleColor: .red
+                    )
                 }
             } footer: {
                 Text("This removes completed and active trips stored on this iPhone only. It does not delete your cloud account.")
@@ -171,9 +242,8 @@ struct AnglerPrivacyDataView: View {
                 }
             }
         }
-        .navigationTitle("Privacy & Data")
-        .navigationBarTitleDisplayMode(.inline)
-        .toolbar(.visible, for: .navigationBar)
+        .scrollContentBackground(.hidden)
+        .tidoraSubpage("Privacy & Data", eyebrow: "ANGLER")
         .confirmationDialog(
             "Clear all local trip records?",
             isPresented: $showClearConfirm,
@@ -200,25 +270,131 @@ struct AnglerSupportAboutView: View {
     var body: some View {
         List {
             Section {
-                Link("Contact Support", destination: viewModel.supportURL)
-                Text("Reports & Blocked Users")
-                    .foregroundStyle(.secondary)
+                Link(destination: viewModel.supportURL) {
+                    AnglerSettingsIconRow(
+                        icon: "bubble.left.and.bubble.right.fill",
+                        tint: WorkbenchTheme.mint,
+                        title: "Contact Support",
+                        showsChevron: true
+                    )
+                }
+                AnglerSettingsIconRow(
+                    icon: "exclamationmark.bubble.fill",
+                    tint: WorkbenchTheme.secondary,
+                    title: "Reports & Blocked Users",
+                    value: "Coming soon",
+                    showsChevron: false
+                )
                 Text("Coming soon for meetup safety tools.")
                     .font(.footnote)
                     .foregroundStyle(.secondary)
             }
 
             Section("Legal") {
-                Link("Terms of Use", destination: viewModel.termsURL)
-                Link("Privacy Policy", destination: viewModel.privacyURL)
+                Link(destination: viewModel.termsURL) {
+                    AnglerSettingsIconRow(
+                        icon: "doc.text.fill",
+                        tint: WorkbenchTheme.deepSea,
+                        title: "Terms of Use",
+                        showsChevron: true
+                    )
+                }
+                Link(destination: viewModel.privacyURL) {
+                    AnglerSettingsIconRow(
+                        icon: "hand.raised.fill",
+                        tint: WorkbenchTheme.deepSea,
+                        title: "Privacy Policy",
+                        showsChevron: true
+                    )
+                }
             }
 
             Section("App") {
-                LabeledContent("Version", value: viewModel.appVersionText)
+                AnglerSettingsIconRow(
+                    icon: "info.circle.fill",
+                    tint: WorkbenchTheme.secondary,
+                    title: "Version",
+                    value: viewModel.appVersionText,
+                    showsChevron: false
+                )
+            }
+
+            Section("Uni Mini Program") {
+                NavigationLink {
+                    KnowledgePlazaUniMPTestView()
+                } label: {
+                    AnglerSettingsIconRow(
+                        icon: "square.stack.3d.up.fill",
+                        tint: WorkbenchTheme.amber,
+                        title: "Knowledge Plaza (UniMP Test)",
+                        value: "SDK \(UniMiniAppConfig.sdkVersion) · open / args / close",
+                        showsChevron: true
+                    )
+                }
             }
         }
-        .navigationTitle("Support & About")
-        .navigationBarTitleDisplayMode(.inline)
-        .toolbar(.visible, for: .navigationBar)
+        .scrollContentBackground(.hidden)
+        .tidoraSubpage("Support & About", eyebrow: "ANGLER")
+    }
+}
+
+private struct AnglerSettingsIconRow<Trailing: View>: View {
+    let icon: String
+    let tint: Color
+    let title: String
+    var value: String? = nil
+    var showsChevron = false
+    var titleColor: Color = WorkbenchTheme.ink
+    @ViewBuilder var trailing: () -> Trailing
+
+    init(
+        icon: String,
+        tint: Color,
+        title: String,
+        value: String? = nil,
+        showsChevron: Bool = false,
+        titleColor: Color = WorkbenchTheme.ink,
+        @ViewBuilder trailing: @escaping () -> Trailing = { EmptyView() }
+    ) {
+        self.icon = icon
+        self.tint = tint
+        self.title = title
+        self.value = value
+        self.showsChevron = showsChevron
+        self.titleColor = titleColor
+        self.trailing = trailing
+    }
+
+    var body: some View {
+        HStack(spacing: 12) {
+            Image(systemName: icon)
+                .font(.system(size: 13, weight: .semibold))
+                .foregroundStyle(.white)
+                .frame(width: 30, height: 30)
+                .background(tint, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+
+            VStack(alignment: .leading, spacing: 2) {
+                Text(title)
+                    .font(.system(size: 16, weight: .semibold))
+                    .foregroundStyle(titleColor)
+                if let value, !value.isEmpty {
+                    Text(value)
+                        .font(.system(size: 13, weight: .medium))
+                        .foregroundStyle(WorkbenchTheme.secondary)
+                        .lineLimit(2)
+                }
+            }
+
+            Spacer(minLength: 0)
+
+            trailing()
+
+            if showsChevron {
+                Image(systemName: "chevron.right")
+                    .font(.system(size: 12, weight: .semibold))
+                    .foregroundStyle(WorkbenchTheme.secondary)
+            }
+        }
+        .contentShape(Rectangle())
     }
 }

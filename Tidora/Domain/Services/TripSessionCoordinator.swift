@@ -25,6 +25,7 @@ struct StartTripInput {
     var startedAt: Date = Date()
     var challengeID: String? = nil
     var challengeEndsAt: Date? = nil
+    var challengeRequiresCatchPhoto: Bool = false
 }
 
 struct LogCatchInput {
@@ -100,7 +101,8 @@ final class TripSessionCoordinator {
             isPastTripEntry: false,
             hasUnknownLureTiming: false,
             challengeID: input.challengeID,
-            challengeEndsAt: input.challengeEndsAt
+            challengeEndsAt: input.challengeEndsAt,
+            challengeRequiresCatchPhoto: input.challengeRequiresCatchPhoto
         )
 
         catalog.saveLastMethodName(input.methodName)

@@ -109,6 +109,28 @@ struct InsightsSpotStat: Identifiable, Equatable {
     var catchRatePerHour: Double?
 }
 
+struct InsightsCatchPhotoRef: Identifiable, Equatable {
+    var id: String
+    var photoFileName: String?
+    var photoURL: String?
+    var photoAssetName: String?
+    /// Spot / place label for the catch photo strip.
+    var caption: String?
+
+    /// True only for real catch photos (local file or remote URL). Ignores the "paper" placeholder asset.
+    var hasDisplayablePhoto: Bool {
+        if let photoFileName, !photoFileName.isEmpty { return true }
+        if let photoURL, !photoURL.isEmpty { return true }
+        return false
+    }
+}
+
+struct InsightsPreferredBait: Identifiable, Equatable {
+    var id: String
+    var title: String
+    var category: BaitCategory?
+}
+
 struct InsightsSpeciesStat: Identifiable, Equatable {
     var id: String
     var speciesID: String?
@@ -123,6 +145,16 @@ struct InsightsSpeciesStat: Identifiable, Equatable {
     var tripCount: Int
     var lengthsCm: [Double]
     var weightsKg: [Double]
+    /// Catch photos logged for this species (newest first when available).
+    var photos: [InsightsCatchPhotoRef] = []
+    var firstCaughtAt: Date?
+    var lastCaughtAt: Date?
+    /// Top baits used when catching this species (most frequent first), using app bait categories.
+    var preferredBaits: [InsightsPreferredBait] = []
+
+    var maxLengthCm: Double? {
+        lengthsCm.max()
+    }
 }
 
 struct InsightsConditionBucket: Identifiable, Equatable {
@@ -451,11 +483,16 @@ enum InsightsStatsEngine {
             var tripIDs: Set<String> = []
             var lengths: [Double] = []
             var weights: [Double] = []
+            var photos: [InsightsCatchPhotoRef] = []
+            var baitCounts: [String: (count: Int, bait: InsightsPreferredBait)] = [:]
+            var firstCaughtAt: Date?
+            var lastCaughtAt: Date?
             var fallbackName: String?
             var fallbackAsset: String?
         }
         var map: [String: Acc] = [:]
         for trip in trips {
+            let lureBySegment = Dictionary(uniqueKeysWithValues: trip.segments.map { ($0.id, $0.lure) })
             for entry in trip.catches {
                 let key: String
                 if entry.isUnknownSpecies || entry.speciesID == FishSpeciesCatalog.otherSpeciesID {
@@ -473,10 +510,44 @@ enum InsightsStatsEngine {
                 acc.tripIDs.insert(trip.id)
                 if let length = entry.lengthCm { acc.lengths.append(length) }
                 if let weight = entry.weightKg { acc.weights.append(weight) }
+                if acc.firstCaughtAt == nil || entry.caughtAt < (acc.firstCaughtAt ?? entry.caughtAt) {
+                    acc.firstCaughtAt = entry.caughtAt
+                }
+                if acc.lastCaughtAt == nil || entry.caughtAt > (acc.lastCaughtAt ?? entry.caughtAt) {
+                    acc.lastCaughtAt = entry.caughtAt
+                }
+                if let preferred = preferredBait(for: entry, lureBySegment: lureBySegment) {
+                    var bucket = acc.baitCounts[preferred.id] ?? (0, preferred)
+                    bucket.count += max(1, entry.quantity)
+                    bucket.bait = preferred
+                    acc.baitCounts[preferred.id] = bucket
+                }
+                let caption = trip.spot?.name.trimmingCharacters(in: .whitespacesAndNewlines)
+                let photo = InsightsCatchPhotoRef(
+                    id: entry.id,
+                    photoFileName: entry.photoFileName,
+                    photoURL: entry.photoURL,
+                    photoAssetName: entry.photoAssetName,
+                    caption: (caption?.isEmpty == false) ? caption : nil
+                )
+                if photo.hasDisplayablePhoto {
+                    acc.photos.append(photo)
+                }
                 acc.fallbackName = entry.speciesName
                 acc.fallbackAsset = FishSpeciesCatalog.illustrationAssetName(for: entry)
                 map[key] = acc
             }
+        }
+
+        func preferredBaits(from acc: Acc?) -> [InsightsPreferredBait] {
+            guard let acc else { return [] }
+            return acc.baitCounts.values
+                .sorted { lhs, rhs in
+                    if lhs.count != rhs.count { return lhs.count > rhs.count }
+                    return lhs.bait.title < rhs.bait.title
+                }
+                .prefix(3)
+                .map(\.bait)
         }
 
         var atlas: [InsightsSpeciesStat] = FishSpeciesCatalog.all.map { species in
@@ -495,7 +566,11 @@ enum InsightsStatsEngine {
                 eventCount: acc?.events ?? 0,
                 tripCount: acc?.tripIDs.count ?? 0,
                 lengthsCm: acc?.lengths ?? [],
-                weightsKg: acc?.weights ?? []
+                weightsKg: acc?.weights ?? [],
+                photos: acc?.photos.reversed() ?? [],
+                firstCaughtAt: acc?.firstCaughtAt,
+                lastCaughtAt: acc?.lastCaughtAt,
+                preferredBaits: preferredBaits(from: acc)
             )
         }
 
@@ -517,12 +592,56 @@ enum InsightsStatsEngine {
                     eventCount: acc.events,
                     tripCount: acc.tripIDs.count,
                     lengthsCm: acc.lengths,
-                    weightsKg: acc.weights
+                    weightsKg: acc.weights,
+                    photos: acc.photos.reversed(),
+                    firstCaughtAt: acc.firstCaughtAt,
+                    lastCaughtAt: acc.lastCaughtAt,
+                    preferredBaits: preferredBaits(from: acc)
                 )
             }
             .sorted { $0.catchQuantity > $1.catchQuantity }
 
         return atlas + extras
+    }
+
+    private static func preferredBait(
+        for entry: CatchEntry,
+        lureBySegment: [String: LureRef]
+    ) -> InsightsPreferredBait? {
+        if let categoryID = entry.baitCategoryID,
+           let category = BaitCategory(rawValue: categoryID) {
+            return InsightsPreferredBait(
+                id: category.rawValue,
+                title: category.title,
+                category: category
+            )
+        }
+        if let lure = lureBySegment[entry.lureSegmentID], !lure.isUnrecorded {
+            if let category = lure.category {
+                return InsightsPreferredBait(
+                    id: category.rawValue,
+                    title: category.title,
+                    category: category
+                )
+            }
+            let name = lure.name.trimmingCharacters(in: .whitespacesAndNewlines)
+            if !name.isEmpty {
+                return InsightsPreferredBait(
+                    id: "custom.\(name.lowercased())",
+                    title: name,
+                    category: .other
+                )
+            }
+        }
+        if let baitName = entry.baitName?.trimmingCharacters(in: .whitespacesAndNewlines),
+           !baitName.isEmpty {
+            return InsightsPreferredBait(
+                id: "custom.\(baitName.lowercased())",
+                title: baitName,
+                category: .other
+            )
+        }
+        return nil
     }
 
     private static func makeConditionBuckets(

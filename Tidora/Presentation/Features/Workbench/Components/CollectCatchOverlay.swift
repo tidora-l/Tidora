@@ -221,8 +221,12 @@ struct CollectCatchOverlay: View {
     }
 
     private var photoCard: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            sectionLabel(icon: .camera, title: "Photo")
+        let photoRequired = viewModel.requiresCatchPhotoForChallenge
+        return VStack(alignment: .leading, spacing: 10) {
+            HStack(spacing: 8) {
+                sectionLabel(icon: .camera, title: photoRequired ? "Photo · Required" : "Photo")
+                Spacer(minLength: 0)
+            }
 
             ZStack(alignment: .bottom) {
                 ZStack {
@@ -235,15 +239,26 @@ struct CollectCatchOverlay: View {
                             .scaledToFit()
                             .padding(10)
                     } else {
-                        Text("Capture or choose a photo")
+                        Text(photoRequired ? "Photo required for this challenge" : "Capture or choose a photo")
                             .font(.system(size: 13, weight: .medium))
                             .foregroundStyle(WorkbenchTheme.secondary)
+                            .multilineTextAlignment(.center)
+                            .padding(.horizontal, 16)
                             .padding(.bottom, 28)
                     }
                 }
                 .frame(height: 150)
                 .frame(maxWidth: .infinity)
                 .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+                .overlay {
+                    RoundedRectangle(cornerRadius: 16, style: .continuous)
+                        .strokeBorder(
+                            photoRequired && previewImage == nil
+                                ? WorkbenchTheme.deepSea.opacity(0.45)
+                                : Color.clear,
+                            lineWidth: 1.2
+                        )
+                }
 
                 HStack(spacing: 8) {
                     photoActionButton(title: "Camera", icon: .camera) {
@@ -275,7 +290,11 @@ struct CollectCatchOverlay: View {
                 .padding(10)
             }
 
-            Text("Smart Camera can suggest species and length. You can edit anything after.")
+            Text(
+                photoRequired
+                    ? "This challenge requires a catch photo before you can save."
+                    : "Smart Camera can suggest species and length. You can edit anything after."
+            )
                 .font(.system(size: 11))
                 .foregroundStyle(WorkbenchTheme.secondary)
         }
@@ -443,12 +462,24 @@ struct CollectCatchOverlay: View {
                 .foregroundStyle(WorkbenchTheme.ink)
                 .frame(maxWidth: .infinity)
                 .padding(.vertical, 14)
-                .background(WorkbenchTheme.mint)
+                .background(
+                    canSaveCatch
+                        ? WorkbenchTheme.mint
+                        : WorkbenchTheme.mint.opacity(0.45)
+                )
                 .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
             }
             .buttonStyle(.plain)
+            .disabled(!canSaveCatch)
         }
         .padding(16)
+    }
+
+    private var canSaveCatch: Bool {
+        if viewModel.requiresCatchPhotoForChallenge {
+            return viewModel.catchPhotoData != nil
+        }
+        return true
     }
 
     private func sectionLabel(icon: WorkbenchAssetIcon, title: String) -> some View {

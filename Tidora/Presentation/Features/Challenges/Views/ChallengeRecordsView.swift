@@ -29,9 +29,7 @@ struct ChallengeRecordsView: View {
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(WorkbenchTheme.pageBackground.ignoresSafeArea())
-        .navigationTitle("Challenge Records")
-        .navigationBarTitleDisplayMode(.inline)
-        .toolbarBackground(WorkbenchTheme.pageBackground, for: .navigationBar)
+        .tidoraSubpage("Challenge Records", eyebrow: "MATCHUP")
         .task { await viewModel.refresh() }
     }
 

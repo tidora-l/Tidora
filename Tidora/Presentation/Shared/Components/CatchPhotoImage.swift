@@ -2,6 +2,7 @@ import Kingfisher
 import SwiftUI
 
 /// Renders a catch photo from local cache first, then persisted/public URL.
+/// Does not invent placeholder artwork when no real photo exists.
 struct CatchPhotoImage: View {
     let fileName: String?
     var photoURL: String? = nil
@@ -17,6 +18,11 @@ struct CatchPhotoImage: View {
         return CatchPhotoStore.publicURL(for: fileName)
     }
 
+    private var resolvedAssetName: String? {
+        guard let assetName, !assetName.isEmpty, assetName != "paper" else { return nil }
+        return assetName
+    }
+
     var body: some View {
         Group {
             if let local = CatchPhotoStore.loadImage(fileName: fileName) {
@@ -25,15 +31,15 @@ struct CatchPhotoImage: View {
                     .aspectRatio(contentMode: contentMode)
             } else if let url = remoteURL {
                 KFImage(url)
-                    .placeholder { ProgressView() }
+                    .placeholder { Color(.secondarySystemFill) }
                     .resizable()
                     .aspectRatio(contentMode: contentMode)
-            } else if let assetName, UIImage(named: assetName) != nil {
-                Image(assetName)
+            } else if let resolvedAssetName, UIImage(named: resolvedAssetName) != nil {
+                Image(resolvedAssetName)
                     .resizable()
                     .aspectRatio(contentMode: contentMode)
             } else {
-                Color.clear
+                Color(.secondarySystemFill)
             }
         }
     }

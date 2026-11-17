@@ -205,9 +205,10 @@ struct CreateChallengeSheet: View {
 
     private var hero: some View {
         HStack(alignment: .center, spacing: 14) {
-            Image(systemName: "flag.checkered")
-                .font(.system(size: 22, weight: .semibold))
-                .foregroundStyle(.white)
+            Image("vs-vs")
+                .resizable()
+                .scaledToFit()
+                .frame(width: 40, height: 40)
                 .frame(width: 48, height: 48)
                 .background(.white.opacity(0.14))
                 .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))

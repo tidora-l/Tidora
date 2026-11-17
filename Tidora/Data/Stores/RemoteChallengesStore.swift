@@ -100,6 +100,12 @@ final class RemoteChallengesStore: ChallengesPort {
         return challenge
     }
 
+    func kickParticipant(challengeID: String, userID: String) async throws -> FishingChallenge {
+        let challenge = try await remote.kick(challengeID: challengeID, userID: userID)
+        remember(challenge)
+        return challenge
+    }
+
     func fetchChallenge(id: String) async throws -> FishingChallenge {
         let challenge = try await remote.fetchChallenge(id: id)
         remember(challenge)

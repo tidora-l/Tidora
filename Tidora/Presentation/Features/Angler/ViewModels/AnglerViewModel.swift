@@ -2,13 +2,6 @@ import Foundation
 import Observation
 import UIKit
 
-struct AnglerPersonalBest: Identifiable, Equatable {
-    var id: String { catchEntry.id }
-    var tripID: String
-    var catchEntry: CatchEntry
-    var spotName: String
-}
-
 @Observable
 @MainActor
 final class AnglerViewModel {
@@ -17,20 +10,20 @@ final class AnglerViewModel {
     private(set) var accountEmail: String = ""
     private(set) var isSignedIn = false
     private(set) var avatarImage: UIImage?
-    private(set) var longestCatch: AnglerPersonalBest?
-    private(set) var heaviestCatch: AnglerPersonalBest?
+    private(set) var homeBackgroundImage: UIImage?
     private(set) var hasAnyCompletedTrip = false
     private(set) var isSyncing = false
     private(set) var isLoggingOut = false
     private(set) var isDeletingAccount = false
-    private(set) var statusMessage: String?
+    private(set) var atlasSpeciesStats: [InsightsSpeciesStat] = []
     private(set) var termsURL: URL
     private(set) var privacyURL: URL
     private(set) var supportURL: URL
 
-    var selectedCatchBest: AnglerPersonalBest?
+    var statusMessage: String?
     var openedTrip: TripSession?
     var showEditProfile = false
+    var showFishAtlas = false
 
     private let preferences: PreferencesStore
     private let authProfileStore: AuthProfileStore
@@ -45,6 +38,7 @@ final class AnglerViewModel {
 
     private let localNameKey = PreferenceKey.localAnglerDisplayName
     private let localAvatarFile = "angler_avatar.jpg"
+    private let localHomeBackgroundFile = "angler_home_background.jpg"
 
     init(
         preferences: PreferencesStore,
@@ -77,7 +71,11 @@ final class AnglerViewModel {
     }
 
     var showFirstTripEmptyState: Bool {
-        !hasAnyCompletedTrip && longestCatch == nil && heaviestCatch == nil
+        !hasAnyCompletedTrip
+    }
+
+    var unlockedAtlasCount: Int {
+        atlasSpeciesStats.filter(\.isUnlocked).count
     }
 
     func onAppear() {
@@ -88,7 +86,8 @@ final class AnglerViewModel {
         measurementSystem = MeasurementSystemPreference.resolved(from: preferences)
         refreshAccount()
         refreshAvatar()
-        refreshPersonalBests()
+        refreshHomeBackground()
+        refreshAtlas()
     }
 
     func refreshAccount() {
@@ -139,15 +138,14 @@ final class AnglerViewModel {
         refreshAvatar()
     }
 
-    func openBest(_ best: AnglerPersonalBest) {
-        selectedCatchBest = best
+    func setHomeBackground(_ jpegData: Data) {
+        try? jpegData.write(to: homeBackgroundFileURL(), options: .atomic)
+        refreshHomeBackground()
     }
 
-    @discardableResult
-    func openTrip(for best: AnglerPersonalBest) -> TripSession? {
-        let trip = try? tripStore.loadCompletedTrips().first { $0.id == best.tripID }
-        openedTrip = trip
-        return trip
+    func clearHomeBackground() {
+        try? FileManager.default.removeItem(at: homeBackgroundFileURL())
+        refreshHomeBackground()
     }
 
     func weatherSnapshot(for tripID: String) -> WeatherSnapshotPayload? {
@@ -163,7 +161,7 @@ final class AnglerViewModel {
                 try await cloudSync.syncNow()
                 statusMessage = "Cloud sync complete."
                 onSyncCompleted?()
-                refreshPersonalBests()
+                refreshAtlas()
             } catch {
                 statusMessage = error.localizedDescription
             }
@@ -179,7 +177,6 @@ final class AnglerViewModel {
             do {
                 try await authRemote.logout()
             } catch {
-                // Still clear the local session even if the network call fails.
                 AppLogger.error("Remote logout failed: \(error.localizedDescription)")
             }
             isLoggingOut = false
@@ -197,6 +194,7 @@ final class AnglerViewModel {
                 if clearLocalRecords {
                     try? clearLocalTripRecords()
                     clearLocalAvatar()
+                    clearHomeBackground()
                     preferences.setString(nil, forKey: localNameKey)
                 }
                 isDeletingAccount = false
@@ -212,7 +210,7 @@ final class AnglerViewModel {
     func clearLocalTripRecords() throws {
         try tripStore.replaceAllCompletedTrips([])
         try tripStore.saveActiveTrip(nil)
-        refreshPersonalBests()
+        refreshAtlas()
         statusMessage = "Local trip records cleared on this iPhone."
     }
 
@@ -221,67 +219,57 @@ final class AnglerViewModel {
     }
 
     private func refreshAvatar() {
-        let url = avatarFileURL()
-        guard FileManager.default.fileExists(atPath: url.path),
-              let data = try? Data(contentsOf: url),
-              let image = UIImage(data: data) else {
-            avatarImage = nil
-            return
-        }
-        avatarImage = image
+        avatarImage = loadImage(at: avatarFileURL())
     }
 
-    private func refreshPersonalBests() {
+    private func refreshAtlas() {
         do {
             let trips = try tripStore.loadCompletedTrips().filter { $0.status == .completed }
             hasAnyCompletedTrip = !trips.isEmpty
-
-            var longest: AnglerPersonalBest?
-            var heaviest: AnglerPersonalBest?
+            var weatherByTrip: [String: WeatherSnapshotPayload] = [:]
             for trip in trips {
-                let spot = trip.spot?.name.trimmingCharacters(in: .whitespacesAndNewlines).nilIfEmpty
-                    ?? "Unspecified spot"
-                for entry in trip.catches {
-                    if let length = entry.lengthCm, length > 0 {
-                        if longest == nil || length > (longest?.catchEntry.lengthCm ?? 0) {
-                            longest = AnglerPersonalBest(
-                                tripID: trip.id,
-                                catchEntry: entry,
-                                spotName: spot
-                            )
-                        }
-                    }
-                    if let weight = entry.weightKg, weight > 0 {
-                        if heaviest == nil || weight > (heaviest?.catchEntry.weightKg ?? 0) {
-                            heaviest = AnglerPersonalBest(
-                                tripID: trip.id,
-                                catchEntry: entry,
-                                spotName: spot
-                            )
-                        }
-                    }
+                if let snapshot = try? weatherSnapshotStore.loadSnapshot(tripID: trip.id) {
+                    weatherByTrip[trip.id] = snapshot
                 }
             }
-            longestCatch = longest
-            heaviestCatch = heaviest
+            let report = InsightsStatsEngine.build(
+                trips: trips,
+                weatherByTripID: weatherByTrip,
+                period: .allTime,
+                spotFilter: .all
+            )
+            atlasSpeciesStats = report.speciesStats
         } catch {
             hasAnyCompletedTrip = false
-            longestCatch = nil
-            heaviestCatch = nil
-            AppLogger.error("Failed to load personal bests: \(error.localizedDescription)")
+            atlasSpeciesStats = []
+            AppLogger.error("Failed to build fish atlas: \(error.localizedDescription)")
         }
     }
 
+    private func refreshHomeBackground() {
+        homeBackgroundImage = loadImage(at: homeBackgroundFileURL())
+    }
+
+    private func loadImage(at url: URL) -> UIImage? {
+        guard FileManager.default.fileExists(atPath: url.path),
+              let data = try? Data(contentsOf: url),
+              let image = UIImage(data: data) else {
+            return nil
+        }
+        return image
+    }
+
     private func avatarFileURL() -> URL {
+        documentFileURL(localAvatarFile)
+    }
+
+    private func homeBackgroundFileURL() -> URL {
+        documentFileURL(localHomeBackgroundFile)
+    }
+
+    private func documentFileURL(_ name: String) -> URL {
         let docs = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first
             ?? FileManager.default.temporaryDirectory
-        return docs.appendingPathComponent(localAvatarFile)
-    }
-}
-
-private extension String {
-    var nilIfEmpty: String? {
-        let trimmed = trimmingCharacters(in: .whitespacesAndNewlines)
-        return trimmed.isEmpty ? nil : trimmed
+        return docs.appendingPathComponent(name)
     }
 }

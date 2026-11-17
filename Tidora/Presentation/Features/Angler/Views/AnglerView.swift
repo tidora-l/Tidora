@@ -1,61 +1,49 @@
+import PhotosUI
 import SwiftUI
+import UIKit
 
 struct AnglerView: View {
     @Bindable var viewModel: AnglerViewModel
+    @State private var coverItem: PhotosPickerItem?
+    @State private var showKnowledge = false
 
     var body: some View {
         NavigationStack {
-            ZStack {
-                VStack(spacing: 0) {
-                    pageHeader
-                        .padding(.horizontal, 16)
-                        .padding(.top, 12)
-                        .padding(.bottom, 10)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .background(WorkbenchTheme.pageBackground)
+            GeometryReader { proxy in
+                ZStack(alignment: .bottomTrailing) {
+                    ScrollView(showsIndicators: false) {
+                        VStack(alignment: .leading, spacing: 16) {
+                            coverHeader(topInset: proxy.safeAreaInsets.top, width: proxy.size.width)
+                            atlasCard
+                                .padding(.horizontal, 16)
+                                .offset(y: -36)
 
-                    ScrollView {
-                        VStack(alignment: .leading, spacing: 22) {
-                            profileCard
-
-                            if viewModel.showFirstTripEmptyState {
-                                firstTripCard
+                            VStack(alignment: .leading, spacing: 12) {
+                                if viewModel.showFirstTripEmptyState {
+                                    firstTripCard
+                                }
+                                accountLinks
+                                supportLink
                             }
-
-                            AnglerPersonalBestsSection(
-                                longest: viewModel.longestCatch,
-                                heaviest: viewModel.heaviestCatch,
-                                system: viewModel.measurementSystem,
-                                onSelect: viewModel.openBest
-                            )
-
-                            accountLinks
-                            supportLink
+                            .padding(.horizontal, 16)
+                            .padding(.top, -20)
                         }
-                        .padding(.horizontal, 16)
-                        .padding(.top, 6)
-                        .padding(.bottom, 32)
+                        .frame(width: proxy.size.width, alignment: .leading)
+                        .padding(.bottom, 120)
                     }
+                    .ignoresSafeArea(edges: .top)
+
+                    knowledgeFAB
+                        .padding(.trailing, 18)
+                        .padding(.bottom, 96)
                 }
                 .background(WorkbenchTheme.pageBackground.ignoresSafeArea())
-
-                if let best = viewModel.selectedCatchBest {
-                    AnglerBestCatchPopup(
-                        best: best,
-                        system: viewModel.measurementSystem,
-                        onClose: {
-                            viewModel.selectedCatchBest = nil
-                        },
-                        onOpenTripLog: {
-                            viewModel.selectedCatchBest = nil
-                            _ = viewModel.openTrip(for: best)
-                        }
-                    )
-                    .zIndex(20)
-                }
             }
             .toolbar(.hidden, for: .navigationBar)
             .onAppear { viewModel.onAppear() }
+            .onChange(of: coverItem) { _, item in
+                Task { await loadCover(item) }
+            }
             .sheet(isPresented: $viewModel.showEditProfile) {
                 AnglerEditProfileSheet(
                     initialName: viewModel.displayName,
@@ -64,88 +52,270 @@ struct AnglerView: View {
                     onClearAvatar: viewModel.clearLocalAvatar
                 )
             }
+            .navigationDestination(isPresented: $viewModel.showFishAtlas) {
+                FishAtlasView(stats: viewModel.atlasSpeciesStats)
+            }
+            .navigationDestination(isPresented: $showKnowledge) {
+                KnowledgePlazaUniMPTestView()
+            }
             .sheet(item: $viewModel.openedTrip) { trip in
                 SavedTripDetailView(
                     trip: trip,
                     weatherSnapshot: viewModel.weatherSnapshot(for: trip.id)
                 )
             }
-        }
-    }
-
-    private var pageHeader: some View {
-        VStack(alignment: .leading, spacing: 4) {
-            Text("PROFILE")
-                .font(.system(size: 11, weight: .semibold))
-                .tracking(1.1)
-                .foregroundStyle(WorkbenchTheme.secondary)
-            Text("Angler")
-                .font(.system(size: 32, weight: .bold, design: .serif))
-                .foregroundStyle(WorkbenchTheme.ink)
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-    }
-
-    private var profileCard: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            HStack(alignment: .center, spacing: 16) {
-                Group {
-                    if let avatar = viewModel.avatarImage {
-                        Image(uiImage: avatar)
-                            .resizable()
-                            .scaledToFill()
-                    } else {
-                        PaperPlaceholderImage()
-                    }
-                }
-                .frame(width: 72, height: 72)
-                .clipShape(Circle())
-                .overlay(Circle().strokeBorder(.white.opacity(0.35), lineWidth: 1.5))
-
-                VStack(alignment: .leading, spacing: 6) {
-                    Text(viewModel.displayName)
-                        .font(.system(size: 22, weight: .bold, design: .serif))
-                        .foregroundStyle(.white)
-                        .lineLimit(1)
-                    Text("Your journal. Your waters.")
-                        .font(.system(size: 13, weight: .medium))
-                        .foregroundStyle(.white.opacity(0.72))
-                }
-
-                Spacer(minLength: 0)
-
-                Button {
-                    viewModel.showEditProfile = true
-                } label: {
-                    Text("Edit")
+            .overlay(alignment: .top) {
+                if let status = viewModel.statusMessage {
+                    Text(status)
                         .font(.system(size: 13, weight: .semibold))
-                        .foregroundStyle(WorkbenchTheme.deepSea)
-                        .padding(.horizontal, 12)
-                        .padding(.vertical, 8)
-                        .background(WorkbenchTheme.mint)
+                        .foregroundStyle(WorkbenchTheme.ink)
+                        .padding(.horizontal, 14)
+                        .padding(.vertical, 10)
+                        .background(WorkbenchTheme.surface)
                         .clipShape(Capsule())
+                        .shadow(color: .black.opacity(0.08), radius: 10, y: 4)
+                        .padding(.top, 8)
+                        .onAppear {
+                            DispatchQueue.main.asyncAfter(deadline: .now() + 2.2) {
+                                if viewModel.statusMessage == status {
+                                    viewModel.statusMessage = nil
+                                }
+                            }
+                        }
+                }
+            }
+        }
+    }
+
+    private func coverHeader(topInset: CGFloat, width: CGFloat) -> some View {
+        let coverHeight = 190 + topInset
+        return ZStack(alignment: .bottomLeading) {
+            Color.clear
+
+            LinearGradient(
+                colors: [.black.opacity(0.05), .black.opacity(0.62)],
+                startPoint: .top,
+                endPoint: .bottom
+            )
+
+            VStack(alignment: .leading, spacing: 14) {
+                HStack {
+                    Text("ANGLER")
+                        .font(.system(size: 11, weight: .bold))
+                        .tracking(1.2)
+                        .foregroundStyle(.white.opacity(0.82))
+                    Spacer()
+                    coverControls
+                }
+
+                HStack(alignment: .center, spacing: 12) {
+                    avatar
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text(viewModel.displayName)
+                            .font(.system(size: 24, weight: .bold, design: .serif))
+                            .foregroundStyle(.white)
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.75)
+                        Text(profileSubtitle)
+                            .font(.system(size: 13, weight: .medium))
+                            .foregroundStyle(.white.opacity(0.78))
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.85)
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+
+                    Button {
+                        viewModel.showEditProfile = true
+                    } label: {
+                        Text("Edit")
+                            .font(.system(size: 13, weight: .semibold))
+                            .foregroundStyle(WorkbenchTheme.deepSea)
+                            .padding(.horizontal, 12)
+                            .padding(.vertical, 8)
+                            .background(WorkbenchTheme.mint)
+                            .clipShape(Capsule())
+                    }
+                    .buttonStyle(.plain)
+                    .fixedSize()
+                    .layoutPriority(1)
+                }
+            }
+            .padding(.horizontal, 18)
+            .padding(.bottom, 58)
+            .padding(.top, topInset + 8)
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomLeading)
+        }
+        .frame(width: width, height: coverHeight)
+        .background(alignment: .center) {
+            coverArtwork
+                .frame(width: width, height: coverHeight, alignment: .center)
+                .clipped()
+        }
+        .clipped()
+    }
+
+    @ViewBuilder
+    private var coverArtwork: some View {
+        if let image = viewModel.homeBackgroundImage {
+            Image(uiImage: image)
+                .resizable()
+                .scaledToFill()
+        } else {
+            Image("backgd")
+                .resizable()
+                .scaledToFill()
+        }
+    }
+
+    private var coverControls: some View {
+        HStack(spacing: 8) {
+            PhotosPicker(selection: $coverItem, matching: .images) {
+                Label(viewModel.homeBackgroundImage == nil ? "Cover" : "Change", systemImage: "photo")
+                    .font(.system(size: 12, weight: .semibold))
+                    .foregroundStyle(.white)
+                    .padding(.horizontal, 10)
+                    .padding(.vertical, 7)
+                    .background(.black.opacity(0.42), in: Capsule())
+                    .overlay(Capsule().strokeBorder(.white.opacity(0.35), lineWidth: 1))
+            }
+            .buttonStyle(.plain)
+
+            if viewModel.homeBackgroundImage != nil {
+                Button {
+                    viewModel.clearHomeBackground()
+                } label: {
+                    Image(systemName: "xmark")
+                        .font(.system(size: 11, weight: .bold))
+                        .foregroundStyle(.white)
+                        .frame(width: 28, height: 28)
+                        .background(.black.opacity(0.42), in: Circle())
+                        .overlay(Circle().strokeBorder(.white.opacity(0.35), lineWidth: 1))
                 }
                 .buttonStyle(.plain)
+                .accessibilityLabel("Remove cover")
             }
-            .padding(.top, 8)
-
-            Text("Your journal is stored on this iPhone.")
-                .font(.system(size: 12, weight: .medium))
-                .foregroundStyle(.white.opacity(0.55))
         }
-        .padding(20)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(
-            LinearGradient(
-                colors: [
-                    WorkbenchTheme.deepSea,
-                    Color(red: 0.08, green: 0.22, blue: 0.28),
-                ],
-                startPoint: .topLeading,
-                endPoint: .bottomTrailing
-            )
-        )
-        .clipShape(RoundedRectangle(cornerRadius: 24, style: .continuous))
+    }
+
+    private var avatar: some View {
+        Group {
+            if let avatar = viewModel.avatarImage {
+                Image(uiImage: avatar)
+                    .resizable()
+                    .scaledToFill()
+            } else {
+                Image("icon-app")
+                    .resizable()
+                    .scaledToFill()
+            }
+        }
+        .frame(width: 72, height: 72)
+        .clipShape(Circle())
+        .overlay(Circle().strokeBorder(.white, lineWidth: 2))
+        .shadow(color: .black.opacity(0.18), radius: 8, y: 3)
+    }
+
+    private var profileSubtitle: String {
+        if viewModel.isSignedIn {
+            let email = viewModel.accountEmail.isEmpty ? "Signed in" : viewModel.accountEmail
+            return email
+        }
+        return "Local journal on this iPhone"
+    }
+
+    private var atlasCard: some View {
+        Button {
+            viewModel.showFishAtlas = true
+        } label: {
+            VStack(alignment: .leading, spacing: 14) {
+                HStack(alignment: .top, spacing: 12) {
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text("FIELD GUIDE")
+                            .font(.system(size: 10, weight: .bold))
+                            .tracking(1.1)
+                            .foregroundStyle(Color(red: 157 / 255, green: 92 / 255, blue: 70 / 255))
+                        Text("Fish Atlas")
+                            .font(.system(size: 22, weight: .bold, design: .serif))
+                            .foregroundStyle(WorkbenchTheme.ink)
+                        Text("\(viewModel.unlockedAtlasCount) of \(max(viewModel.atlasSpeciesStats.count, 60)) unlocked")
+                            .font(.system(size: 13, weight: .medium))
+                            .foregroundStyle(WorkbenchTheme.secondary)
+                    }
+                    Spacer(minLength: 0)
+                    Image(systemName: "chevron.right")
+                        .font(.system(size: 14, weight: .semibold))
+                        .foregroundStyle(WorkbenchTheme.secondary)
+                        .padding(.top, 8)
+                }
+
+                HStack(spacing: 8) {
+                    ForEach(atlasPreview) { species in
+                        atlasPreviewTile(species)
+                    }
+                    if atlasPreview.count < 4 {
+                        ForEach(0..<(4 - atlasPreview.count), id: \.self) { _ in
+                            RoundedRectangle(cornerRadius: 12, style: .continuous)
+                                .fill(WorkbenchTheme.pageBackground)
+                                .frame(height: 64)
+                                .overlay {
+                                    Image(systemName: "fish")
+                                        .font(.system(size: 16, weight: .medium))
+                                        .foregroundStyle(WorkbenchTheme.secondary.opacity(0.35))
+                                }
+                        }
+                    }
+                }
+            }
+            .padding(16)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(WorkbenchTheme.surface)
+            .clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
+            .shadow(color: .black.opacity(0.08), radius: 16, y: 8)
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("Open fish atlas")
+    }
+
+    private var atlasPreview: [InsightsSpeciesStat] {
+        let unlocked = viewModel.atlasSpeciesStats.filter(\.isUnlocked)
+        if unlocked.isEmpty {
+            return Array(viewModel.atlasSpeciesStats.prefix(4))
+        }
+        return Array(unlocked.prefix(4))
+    }
+
+    private func atlasPreviewTile(_ species: InsightsSpeciesStat) -> some View {
+        ZStack {
+            RoundedRectangle(cornerRadius: 12, style: .continuous)
+                .fill(Color(red: 244 / 255, green: 246 / 255, blue: 241 / 255))
+            SpeciesIllustrationView(assetName: species.assetName, size: 46)
+                .saturation(species.isUnlocked ? 1 : 0)
+                .opacity(species.isUnlocked ? 1 : 0.35)
+        }
+        .frame(maxWidth: .infinity)
+        .frame(height: 64)
+    }
+
+    private var knowledgeFAB: some View {
+        Button {
+            showKnowledge = true
+        } label: {
+            Image(systemName: "book.closed.fill")
+                .font(.system(size: 20, weight: .semibold))
+                .foregroundStyle(.white)
+                .frame(width: 58, height: 58)
+                .background(
+                    LinearGradient(
+                        colors: [WorkbenchTheme.deepSea, Color(red: 0.1, green: 0.28, blue: 0.34)],
+                        startPoint: .topLeading,
+                        endPoint: .bottomTrailing
+                    )
+                )
+                .clipShape(Circle())
+                .shadow(color: WorkbenchTheme.deepSea.opacity(0.35), radius: 14, y: 6)
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("Fishing knowledge")
     }
 
     private var firstTripCard: some View {
@@ -153,7 +323,7 @@ struct AnglerView: View {
             Text("Your story starts with your first trip.")
                 .font(.system(size: 16, weight: .semibold, design: .serif))
                 .foregroundStyle(WorkbenchTheme.ink)
-            Text("Open Workbench to log a session, then personal bests and Insights will fill in.")
+            Text("Open Workbench to log a session, then your Fish Atlas will unlock species as you land them.")
                 .font(.system(size: 13))
                 .foregroundStyle(WorkbenchTheme.secondary)
 
@@ -181,7 +351,12 @@ struct AnglerView: View {
             NavigationLink {
                 AnglerAccountMeetupsView(viewModel: viewModel)
             } label: {
-                settingsRow(title: "Account & Meetups", subtitle: accountSubtitle)
+                settingsRow(
+                    icon: "person.2.fill",
+                    tint: WorkbenchTheme.deepSea,
+                    title: "Account & Meetups",
+                    subtitle: accountSubtitle
+                )
             }
             .buttonStyle(.plain)
 
@@ -189,6 +364,8 @@ struct AnglerView: View {
                 AnglerPrivacyDataView(viewModel: viewModel)
             } label: {
                 settingsRow(
+                    icon: "lock.shield.fill",
+                    tint: Color(red: 0.35, green: 0.52, blue: 0.58),
                     title: "Privacy & Data",
                     subtitle: "Private by default · manage local records"
                 )
@@ -209,6 +386,8 @@ struct AnglerView: View {
             AnglerSupportAboutView(viewModel: viewModel)
         } label: {
             settingsRow(
+                icon: "bubble.left.and.bubble.right.fill",
+                tint: WorkbenchTheme.mint,
                 title: "Support & About",
                 subtitle: viewModel.appVersionText
             )
@@ -216,8 +395,14 @@ struct AnglerView: View {
         .buttonStyle(.plain)
     }
 
-    private func settingsRow(title: String, subtitle: String) -> some View {
+    private func settingsRow(icon: String, tint: Color, title: String, subtitle: String) -> some View {
         HStack(spacing: 12) {
+            Image(systemName: icon)
+                .font(.system(size: 14, weight: .semibold))
+                .foregroundStyle(.white)
+                .frame(width: 34, height: 34)
+                .background(tint, in: RoundedRectangle(cornerRadius: 9, style: .continuous))
+
             VStack(alignment: .leading, spacing: 4) {
                 Text(title)
                     .font(.system(size: 16, weight: .semibold))
@@ -233,5 +418,30 @@ struct AnglerView: View {
         .padding(16)
         .background(WorkbenchTheme.surface)
         .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
+    }
+
+    private func loadCover(_ item: PhotosPickerItem?) async {
+        guard let item else { return }
+        guard let data = try? await item.loadTransferable(type: Data.self),
+              let image = UIImage(data: data),
+              let jpeg = Self.jpegData(from: image) else {
+            return
+        }
+        await MainActor.run {
+            viewModel.setHomeBackground(jpeg)
+            coverItem = nil
+        }
+    }
+
+    private static func jpegData(from image: UIImage, maxEdge: CGFloat = 1600) -> Data? {
+        let size = image.size
+        let longest = max(size.width, size.height)
+        let scale = longest > maxEdge ? maxEdge / longest : 1
+        let target = CGSize(width: size.width * scale, height: size.height * scale)
+        let renderer = UIGraphicsImageRenderer(size: target)
+        let rendered = renderer.image { _ in
+            image.draw(in: CGRect(origin: .zero, size: target))
+        }
+        return rendered.jpegData(compressionQuality: 0.82)
     }
 }

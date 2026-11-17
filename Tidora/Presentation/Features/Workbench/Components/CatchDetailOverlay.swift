@@ -4,6 +4,7 @@ import UIKit
 struct CatchDetailOverlay: View {
     let entry: CatchEntry
     var onClose: () -> Void
+    @State private var photoPlayerSession: MediaPhotoPlayerSession?
 
     private var measurementSystem: MeasurementSystemPreference {
         MeasurementSystemPreference.resolved(from: UserDefaultsPreferencesStore())
@@ -86,21 +87,34 @@ struct CatchDetailOverlay: View {
             .shadow(color: .black.opacity(0.18), radius: 24, y: 10)
             .padding(.horizontal, 28)
             .transition(.scale(scale: 0.92).combined(with: .opacity))
+            .allowsHitTesting(photoPlayerSession == nil)
         }
+        .mediaPhotoPlayer(session: $photoPlayerSession)
     }
 
     @ViewBuilder
     private var photoBlock: some View {
         ZStack {
             WorkbenchTheme.pageBackground
-            if entry.photoFileName?.isEmpty == false || entry.photoAssetName != nil {
-                CatchPhotoImage(
-                    fileName: entry.photoFileName,
-                    photoURL: entry.photoURL,
-                    assetName: entry.photoAssetName,
-                    contentMode: .fit
-                )
-                .padding(10)
+            if entry.hasRealPhoto {
+                Button {
+                    if let item = MediaPhotoItem.from(catchEntry: entry) {
+                        withAnimation(.easeInOut(duration: 0.22)) {
+                            photoPlayerSession = MediaPhotoPlayerSession.single(item)
+                        }
+                    }
+                } label: {
+                    CatchPhotoImage(
+                        fileName: entry.photoFileName,
+                        photoURL: entry.photoURL,
+                        assetName: entry.photoAssetName,
+                        contentMode: .fit
+                    )
+                    .padding(10)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("View photo")
             } else {
                 SpeciesIllustrationView(assetName: illustrationAsset, size: 96)
             }

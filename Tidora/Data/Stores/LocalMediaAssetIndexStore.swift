@@ -21,13 +21,13 @@ final class LocalMediaAssetIndexStore {
         guard let assets = try? loadAll() else { return nil }
         if let catchID,
            let match = assets.first(where: { $0.tripID == tripID && $0.catchID == catchID }),
-           !match.publicURL.isEmpty {
-            return match.publicURL
+           let url = CatchEntry.normalizedPhotoPath(match.publicURL) {
+            return url
         }
         if let objectPath,
            let match = assets.first(where: { $0.tripID == tripID && $0.objectPath == objectPath }),
-           !match.publicURL.isEmpty {
-            return match.publicURL
+           let url = CatchEntry.normalizedPhotoPath(match.publicURL) {
+            return url
         }
         return nil
     }

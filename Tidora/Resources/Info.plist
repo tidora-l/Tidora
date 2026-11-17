@@ -10,6 +10,31 @@
 	<string>https://example.com/privacy</string>
 	<key>SupportURL</key>
 	<string>https://example.com/support</string>
+	<key>UniMiniApps</key>
+	<dict>
+		<key>knowledgePlaza</key>
+		<dict>
+			<key>DisplayName</key>
+			<string>Knowledge Plaza</string>
+			<key>AppID</key>
+			<string></string>
+			<key>WgtResourceName</key>
+			<string></string>
+			<key>ResourceVersion</key>
+			<string>1</string>
+		</dict>
+		<key>customerService</key>
+		<dict>
+			<key>DisplayName</key>
+			<string>Customer Service</string>
+			<key>AppID</key>
+			<string></string>
+			<key>WgtResourceName</key>
+			<string></string>
+			<key>ResourceVersion</key>
+			<string>1</string>
+		</dict>
+	</dict>
 	<key>WeatherTimeMatchWindowMinutes</key>
 	<integer>60</integer>
 	<key>NSLocationWhenInUseUsageDescription</key>

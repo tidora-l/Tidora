@@ -93,7 +93,8 @@ final class AppComposition {
             challengesStore: challengesStore,
             tripStore: tripStore,
             authProfileStore: authProfileStore,
-            preferences: preferences
+            preferences: preferences,
+            socialRemote: SocialRemote(apiClient: apiClient)
         )
         self.spotsViewModel = SpotsViewModel(
             catalog: catalog,
@@ -188,7 +189,8 @@ final class AppComposition {
                 challengeID: challenge.id,
                 name: challenge.name,
                 endsAt: challenge.endsAt,
-                winRuleTitle: challenge.winRule.shortTitle
+                winRuleTitle: challenge.winRule.shortTitle,
+                requiresCatchPhoto: challenge.requiresCatchPhoto
             )
         )
     }

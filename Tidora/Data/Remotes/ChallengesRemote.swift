@@ -29,6 +29,10 @@ struct ChallengeJoinBody: Encodable {
     var displayName: String
 }
 
+struct ChallengeKickBody: Encodable {
+    var userID: String
+}
+
 struct ChallengeApplyBody: Encodable {
     var displayName: String
     var message: String?
@@ -176,6 +180,17 @@ final class ChallengesRemote {
         let endpoint = APIEndpoint(
             path: "/api/challenges/\(challengeID)/leave",
             method: .post
+        )
+        let envelope = try await apiClient.send(endpoint, as: APIEnvelope<ChallengeSingleDTO>.self)
+        return envelope.data.challenge
+    }
+
+    func kick(challengeID: String, userID: String) async throws -> FishingChallenge {
+        let body = try encoder.encode(ChallengeKickBody(userID: userID))
+        let endpoint = APIEndpoint(
+            path: "/api/challenges/\(challengeID)/kick",
+            method: .post,
+            body: body
         )
         let envelope = try await apiClient.send(endpoint, as: APIEnvelope<ChallengeSingleDTO>.self)
         return envelope.data.challenge

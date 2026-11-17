@@ -18,26 +18,28 @@ struct SpotDetailCard: View {
                 .padding(.bottom, 14)
 
             HStack(alignment: .top, spacing: 14) {
-                ZStack {
-                    RoundedRectangle(cornerRadius: 16, style: .continuous)
-                        .fill(
-                            LinearGradient(
-                                colors: [
-                                    WorkbenchTheme.deepSea.opacity(0.06),
-                                    WorkbenchTheme.mint.opacity(0.16),
-                                ],
-                                startPoint: .topLeading,
-                                endPoint: .bottomTrailing
-                            )
-                        )
-                        .frame(width: 72, height: 72)
-
-                    if let asset = SpotsTripVisuals.firstCatchAssetName(for: trip) {
-                        SpeciesIllustrationView(assetName: asset, size: 56)
+                Group {
+                    if trip.catches.isEmpty {
+                        ZStack {
+                            RoundedRectangle(cornerRadius: 16, style: .continuous)
+                                .fill(
+                                    LinearGradient(
+                                        colors: [
+                                            WorkbenchTheme.deepSea.opacity(0.06),
+                                            WorkbenchTheme.mint.opacity(0.16),
+                                        ],
+                                        startPoint: .topLeading,
+                                        endPoint: .bottomTrailing
+                                    )
+                                )
+                                .frame(width: 72, height: 72)
+                            WorkbenchIcon(icon: .bucket, size: 36, color: WorkbenchTheme.deepSea.opacity(0.4))
+                        }
                     } else {
-                        WorkbenchIcon(icon: .bucket, size: 36, color: WorkbenchTheme.deepSea.opacity(0.4))
+                        CatchPhotoStack(catches: trip.catches, size: 72, maxVisible: 3)
                     }
                 }
+                .frame(width: 86, height: 84, alignment: .bottomLeading)
 
                 VStack(alignment: .leading, spacing: 6) {
                     Text(trip.spot?.name ?? "Unspecified spot")

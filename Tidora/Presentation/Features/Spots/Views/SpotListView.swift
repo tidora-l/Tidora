@@ -76,10 +76,6 @@ private struct SpotTripGridCard: View {
         TripTimelineCalculator.makeRecap(trip: trip)
     }
 
-    private var firstCatchAsset: String? {
-        SpotsTripVisuals.firstCatchAssetName(for: trip)
-    }
-
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             thumbnail
@@ -101,7 +97,7 @@ private struct SpotTripGridCard: View {
                 Text(statsLine)
                     .font(.system(size: 12, weight: .semibold))
                     .foregroundStyle(
-                        firstCatchAsset == nil
+                        trip.catches.isEmpty
                             ? WorkbenchTheme.secondary
                             : WorkbenchTheme.deepSea
                     )
@@ -129,16 +125,16 @@ private struct SpotTripGridCard: View {
                 endPoint: .bottomTrailing
             )
 
-            if let firstCatchAsset {
-                SpeciesIllustrationView(assetName: firstCatchAsset, size: 92)
-                    .padding(.top, 8)
-            } else {
+            if trip.catches.isEmpty {
                 VStack(spacing: 8) {
                     WorkbenchIcon(icon: .bucket, size: 40, color: WorkbenchTheme.deepSea.opacity(0.35))
                     Text("Skunked")
                         .font(.system(size: 12, weight: .semibold))
                         .foregroundStyle(WorkbenchTheme.secondary)
                 }
+            } else {
+                CatchPhotoStack(catches: trip.catches, size: 88, maxVisible: 3)
+                    .padding(.top, 6)
             }
         }
     }
