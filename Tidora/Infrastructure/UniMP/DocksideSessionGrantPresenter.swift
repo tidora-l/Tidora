@@ -3,45 +3,25 @@ import UIKit
 
 /// Presents Continue-to-Dockside over the active UniMP and returns a grant payload via UniMP callback.
 @MainActor
-final class DocksideSessionGrantPresenter {
+final class DocksideSessionGrantPresenter: NSObject, UIAdaptivePresentationControllerDelegate {
     static let shared = DocksideSessionGrantPresenter()
 
     private var hostingController: UIHostingController<KnowledgePlazaAccessSheet>?
+    private var pendingCompletion: (([String: Any]) -> Void)?
 
-    private init() {}
+    private override init() {
+        super.init()
+    }
 
     func presentGrant(
         displayName: String,
         avatarImage: UIImage?,
         completion: @escaping (_ payload: [String: Any]) -> Void
     ) {
-        dismissIfNeeded()
-
-        let sheet = KnowledgePlazaAccessSheet(
-            displayName: displayName,
-            avatarImage: avatarImage,
-            onContinue: { [weak self] in
-                KnowledgePlazaProfileShareConsent.authorized = true
-                self?.dismissIfNeeded()
-                completion(Self.makeGrantedPayload(displayName: displayName))
-            },
-            onCancel: { [weak self] in
-                self?.dismissIfNeeded()
-                completion([
-                    "ok": false,
-                    "code": "CANCELLED",
-                    "message": "Continue cancelled",
-                ])
-            }
+        resolvePendingRequest(
+            payload: Self.cancelledPayload,
+            dismissSheet: true
         )
-
-        let host = UIHostingController(rootView: sheet)
-        host.modalPresentationStyle = .pageSheet
-        if let sheetController = host.sheetPresentationController {
-            sheetController.detents = [.medium(), .large()]
-            sheetController.prefersGrabberVisible = true
-        }
-        hostingController = host
 
         guard let presenter = Self.topViewController() else {
             completion([
@@ -51,13 +31,79 @@ final class DocksideSessionGrantPresenter {
             ])
             return
         }
-        presenter.present(host, animated: true)
+        pendingCompletion = completion
+
+        let sheet = KnowledgePlazaAccessSheet(
+            displayName: displayName,
+            avatarImage: avatarImage,
+            onContinue: { [weak self] in
+                KnowledgePlazaProfileShareConsent.authorized = true
+                self?.resolvePendingRequest(
+                    payload: Self.makeGrantedPayload(displayName: displayName),
+                    dismissSheet: true
+                )
+            },
+            onCancel: { [weak self] in
+                self?.resolvePendingRequest(
+                    payload: Self.cancelledPayload,
+                    dismissSheet: true
+                )
+            }
+        )
+
+        let host = UIHostingController(rootView: sheet)
+        host.modalPresentationStyle = .pageSheet
+        if let sheetController = host.sheetPresentationController {
+            sheetController.detents = [.medium(), .large()]
+            sheetController.prefersGrabberVisible = true
+        }
+        host.presentationController?.delegate = self
+        hostingController = host
+        presenter.present(host, animated: true) { [weak self, weak host] in
+            host?.presentationController?.delegate = self
+        }
     }
 
-    private func dismissIfNeeded() {
-        hostingController?.dismiss(animated: true)
+    func presentationControllerDidDismiss(_ presentationController: UIPresentationController) {
+        guard let host = hostingController,
+              presentationController.presentedViewController === host else { return }
         hostingController = nil
+        resolvePendingRequest(
+            payload: Self.cancelledPayload,
+            dismissSheet: false
+        )
     }
+
+    private func resolvePendingRequest(
+        payload: [String: Any],
+        dismissSheet: Bool
+    ) {
+        guard let completion = pendingCompletion else {
+            if dismissSheet {
+                hostingController?.dismiss(animated: true)
+                hostingController = nil
+            }
+            return
+        }
+
+        pendingCompletion = nil
+        let host = hostingController
+        hostingController = nil
+
+        if dismissSheet, let host {
+            host.dismiss(animated: true) {
+                completion(payload)
+            }
+        } else {
+            completion(payload)
+        }
+    }
+
+    private static let cancelledPayload: [String: Any] = [
+        "ok": false,
+        "code": "CANCELLED",
+        "message": "Continue cancelled",
+    ]
 
     private static func makeGrantedPayload(displayName: String) -> [String: Any] {
         let token = SessionTokenStore(secureStore: KeychainStore()).accessToken ?? ""

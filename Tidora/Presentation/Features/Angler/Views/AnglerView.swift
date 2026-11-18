@@ -262,9 +262,7 @@ struct AnglerView: View {
                         .buttonStyle(.plain)
                     }
                 }
-                .padding(.horizontal, 16)
             }
-            .padding(.horizontal, -16)
         }
         .padding(.vertical, 16)
         .padding(.horizontal, 16)
