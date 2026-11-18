@@ -29,10 +29,16 @@ final class DebriefViewModel {
 
     private let tripStore: TripSessionPort
     private let weatherSnapshotStore: WeatherSnapshotPort
+    private let cloudSync: CloudSyncCoordinator?
 
-    init(tripStore: TripSessionPort, weatherSnapshotStore: WeatherSnapshotPort) {
+    init(
+        tripStore: TripSessionPort,
+        weatherSnapshotStore: WeatherSnapshotPort,
+        cloudSync: CloudSyncCoordinator? = nil
+    ) {
         self.tripStore = tripStore
         self.weatherSnapshotStore = weatherSnapshotStore
+        self.cloudSync = cloudSync
     }
 
     var availableSpots: [InsightsSpotFilter] {
@@ -112,6 +118,26 @@ final class DebriefViewModel {
 
     func weatherSnapshot(for tripID: String) -> WeatherSnapshotPayload? {
         weatherByTripID[tripID]
+    }
+
+    func deleteTripRecord(id: String) async {
+        do {
+            if let cloudSync {
+                try await cloudSync.deleteTrip(id: id)
+            } else {
+                try tripStore.deleteCompletedTrip(id: id)
+                try? weatherSnapshotStore.deleteSnapshots(tripID: id)
+            }
+            if openedTrip?.id == id {
+                openedTrip = nil
+            }
+            if selectedTripBarID == id {
+                selectedTripBarID = nil
+            }
+            refresh()
+        } catch {
+            errorMessage = error.localizedDescription
+        }
     }
 
     private func rebuildReport() {

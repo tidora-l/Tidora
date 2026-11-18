@@ -60,9 +60,11 @@ nonisolated final class SupabaseStorageClient: @unchecked Sendable {
         let credentials = try currentCredentials()
         let objectPath = "\(folder.rawValue)/\(fileName)"
         let url = try objectURL(for: objectPath, credentials: credentials)
+        // Last-line local compress so every upload path stays within budget.
+        let payload = ImageCompressor.jpegData(from: data, options: .catchPhoto)
 
         let response = await session.upload(
-            data,
+            payload,
             to: url,
             method: .post,
             headers: authHeaders(contentType: "image/jpeg", anonKey: credentials.anonKey)

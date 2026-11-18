@@ -72,7 +72,7 @@ struct AnglerEditProfileSheet: View {
                 Task {
                     if let data = try? await item.loadTransferable(type: Data.self),
                        let image = UIImage(data: data) {
-                        let jpeg = image.jpegData(compressionQuality: 0.85)
+                        let jpeg = ImageCompressor.jpegData(from: image, options: .profile)
                         await MainActor.run {
                             previewImage = image
                             pendingJPEG = jpeg

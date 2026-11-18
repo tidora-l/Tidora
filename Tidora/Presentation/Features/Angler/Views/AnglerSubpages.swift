@@ -1,10 +1,10 @@
 import SwiftUI
 
-struct AnglerAccountMeetupsView: View {
+struct AnglerAccountView: View {
     @Bindable var viewModel: AnglerViewModel
     @State private var showLogoutConfirm = false
     @State private var showDeleteConfirm = false
-    @State private var clearLocalOnDelete = true
+    @State private var showChangePasswordSheet = false
 
     var body: some View {
         List {
@@ -25,6 +25,19 @@ struct AnglerAccountMeetupsView: View {
                         )
                     }
                     Button {
+                        showChangePasswordSheet = true
+                    } label: {
+                        AnglerSettingsIconRow(
+                            icon: "key.fill",
+                            tint: WorkbenchTheme.amber,
+                            title: "Change Password",
+                            showsChevron: true
+                        )
+                    }
+                    .buttonStyle(.plain)
+                    .disabled(viewModel.isSyncing || viewModel.isLoggingOut || viewModel.isDeletingAccount || viewModel.isChangingPassword)
+
+                    Button {
                         viewModel.syncNow()
                     } label: {
                         AnglerSettingsIconRow(
@@ -40,7 +53,8 @@ struct AnglerAccountMeetupsView: View {
                             }
                         }
                     }
-                    .disabled(viewModel.isSyncing || viewModel.isLoggingOut || viewModel.isDeletingAccount)
+                    .buttonStyle(.plain)
+                    .disabled(viewModel.isSyncing || viewModel.isLoggingOut || viewModel.isDeletingAccount || viewModel.isChangingPassword)
 
                     if let status = viewModel.statusMessage {
                         Text(status)
@@ -68,24 +82,6 @@ struct AnglerAccountMeetupsView: View {
                 )
             }
 
-            Section("Meetups") {
-                AnglerSettingsIconRow(
-                    icon: "person.3.fill",
-                    tint: WorkbenchTheme.amber,
-                    title: "My Meetups",
-                    value: "Coming soon",
-                    showsChevron: false
-                )
-                Label {
-                    Text("Meetup invites and schedules will appear here.")
-                        .font(.footnote)
-                        .foregroundStyle(.secondary)
-                } icon: {
-                    Image(systemName: "calendar.badge.clock")
-                        .foregroundStyle(WorkbenchTheme.secondary)
-                }
-            }
-
             if viewModel.isSignedIn {
                 Section {
                     Button {
@@ -103,17 +99,13 @@ struct AnglerAccountMeetupsView: View {
                             }
                         }
                     }
+                    .buttonStyle(.plain)
                     .disabled(viewModel.isLoggingOut || viewModel.isDeletingAccount)
                 } footer: {
                     Text("Log out invalidates this session on the server and clears the signed-in state on this iPhone. Local trip records are kept.")
                 }
 
                 Section {
-                    Toggle(isOn: $clearLocalOnDelete) {
-                        Label("Also clear local trip records", systemImage: "internaldrive")
-                    }
-                    .tint(WorkbenchTheme.mint)
-
                     Button {
                         showDeleteConfirm = true
                     } label: {
@@ -129,138 +121,204 @@ struct AnglerAccountMeetupsView: View {
                             }
                         }
                     }
+                    .buttonStyle(.plain)
                     .disabled(viewModel.isLoggingOut || viewModel.isDeletingAccount)
                 } header: {
                     Text("Delete Account")
                 } footer: {
-                    Text("Permanently deletes your Tidora cloud account and synced cloud data. This cannot be undone. Local records are cleared only if you enable the toggle above.")
+                    Text("Permanently deletes your Tidora cloud account, synced cloud data, and trip records on this iPhone. This cannot be undone.")
                 }
             }
         }
         .scrollContentBackground(.hidden)
-        .tidoraSubpage("Account & Meetups", eyebrow: "ANGLER")
-        .confirmationDialog("Log out of Tidora?", isPresented: $showLogoutConfirm, titleVisibility: .visible) {
-            Button("Log Out", role: .destructive) {
-                viewModel.logout()
+        .sheet(isPresented: $showChangePasswordSheet) {
+            AnglerChangePasswordSheet(isBusy: viewModel.isChangingPassword) { current, newPassword in
+                let error = await viewModel.changePassword(
+                    currentPassword: current,
+                    newPassword: newPassword
+                )
+                if error == nil {
+                    showChangePasswordSheet = false
+                }
+                return error
             }
-            Button("Cancel", role: .cancel) {}
-        } message: {
-            Text("Your local trip journal stays on this iPhone.")
+            .presentationDetents([.medium, .large])
+            .presentationDragIndicator(.visible)
         }
-        .confirmationDialog(
-            "Delete your Tidora account?",
-            isPresented: $showDeleteConfirm,
-            titleVisibility: .visible
-        ) {
-            Button("Delete Account", role: .destructive) {
-                viewModel.deleteAccount(clearLocalRecords: clearLocalOnDelete)
+        .tidoraSubpage("Account", eyebrow: "ANGLER")
+        .overlay {
+            if showLogoutConfirm {
+                AnglerConfirmOverlay(
+                    icon: "rectangle.portrait.and.arrow.right",
+                    iconTint: Color(red: 0.72, green: 0.28, blue: 0.26),
+                    eyebrow: "Account",
+                    title: "Log out of Tidora?",
+                    message: "This ends your signed-in session on this iPhone. Your local trip journal stays on the device.",
+                    confirmTitle: viewModel.isLoggingOut ? "Logging Out…" : "Log Out",
+                    isBusy: viewModel.isLoggingOut,
+                    onConfirm: { viewModel.logout() },
+                    onCancel: { showLogoutConfirm = false }
+                )
+                .transition(.opacity)
+                .zIndex(40)
             }
-            Button("Cancel", role: .cancel) {}
-        } message: {
-            Text(
-                clearLocalOnDelete
-                    ? "Cloud account and this iPhone’s trip records will be removed."
-                    : "Cloud account will be removed. Local trip records on this iPhone will remain."
-            )
+
+            if showDeleteConfirm {
+                AnglerConfirmOverlay(
+                    icon: "trash.fill",
+                    iconTint: Color(red: 0.72, green: 0.22, blue: 0.24),
+                    eyebrow: "Danger Zone",
+                    title: "Delete your account?",
+                    message: "This permanently deletes your Tidora cloud account and clears trip records on this iPhone. This cannot be undone.",
+                    confirmTitle: viewModel.isDeletingAccount ? "Deleting…" : "Delete Account",
+                    isBusy: viewModel.isDeletingAccount,
+                    onConfirm: {
+                        viewModel.deleteAccount(clearLocalRecords: true)
+                    },
+                    onCancel: { showDeleteConfirm = false }
+                )
+                .transition(.opacity)
+                .zIndex(41)
+            }
+        }
+        .animation(.easeInOut(duration: 0.2), value: showLogoutConfirm)
+        .animation(.easeInOut(duration: 0.2), value: showDeleteConfirm)
+        .onChange(of: viewModel.isSignedIn) { _, signedIn in
+            if !signedIn {
+                showLogoutConfirm = false
+                showDeleteConfirm = false
+            }
         }
     }
 }
 
-struct AnglerPrivacyDataView: View {
+struct AnglerBlockedUsersView: View {
     @Bindable var viewModel: AnglerViewModel
-    @State private var showClearConfirm = false
-    @State private var clearError: String?
+    @State private var pendingUnblock: BlockedUserItem?
 
     var body: some View {
         List {
-            Section("Privacy") {
-                AnglerSettingsIconRow(
-                    icon: "lock.shield.fill",
-                    tint: WorkbenchTheme.deepSea,
-                    title: "Private by default",
-                    value: "Trip records stay on this iPhone",
-                    showsChevron: false
-                )
-                AnglerSettingsIconRow(
-                    icon: "mappin.and.ellipse",
-                    tint: WorkbenchTheme.amber,
-                    title: "Shared spots",
-                    value: "Exact coordinates can be reduced before publishing",
-                    showsChevron: false
-                )
-            }
-
-            Section {
-                AnglerSettingsIconRow(
-                    icon: "iphone",
-                    tint: WorkbenchTheme.deepSea,
-                    title: "On-device journal",
-                    value: "Stored on this iPhone",
-                    showsChevron: false
-                )
-                if viewModel.isSignedIn {
-                    AnglerSettingsIconRow(
-                        icon: "icloud.fill",
-                        tint: WorkbenchTheme.mint,
-                        title: "Cloud sync",
-                        value: "Completed trips may upload to your account",
-                        showsChevron: false
-                    )
-                } else {
-                    AnglerSettingsIconRow(
-                        icon: "icloud.slash",
-                        tint: WorkbenchTheme.secondary,
-                        title: "Cloud sync",
-                        value: "Off while signed out",
-                        showsChevron: false
-                    )
-                }
-            } header: {
-                Text("Storage")
-            }
-
-            Section {
-                Button(role: .destructive) {
-                    showClearConfirm = true
-                } label: {
-                    AnglerSettingsIconRow(
-                        icon: "trash.fill",
-                        tint: Color.red.opacity(0.85),
-                        title: "Clear Local Trip Records",
-                        showsChevron: false,
-                        titleColor: .red
-                    )
-                }
-            } footer: {
-                Text("This removes completed and active trips stored on this iPhone only. It does not delete your cloud account.")
-            }
-
-            if let clearError {
+            if !viewModel.isSignedIn {
                 Section {
-                    Text(clearError)
-                        .foregroundStyle(.red)
+                    AnglerSettingsIconRow(
+                        icon: "person.crop.circle.badge.questionmark",
+                        tint: WorkbenchTheme.secondary,
+                        title: "Sign in required",
+                        value: "Sign in to view and manage blocked anglers",
+                        showsChevron: false
+                    )
+                }
+            } else if viewModel.isLoadingBlockedUsers && viewModel.blockedUsers.isEmpty {
+                Section {
+                    HStack(spacing: 12) {
+                        ProgressView()
+                        Text("Loading blocked users…")
+                            .foregroundStyle(WorkbenchTheme.secondary)
+                    }
+                }
+            } else if viewModel.blockedUsers.isEmpty {
+                Section {
+                    AnglerSettingsIconRow(
+                        icon: "checkmark.shield.fill",
+                        tint: WorkbenchTheme.mint,
+                        title: "No blocked anglers",
+                        value: "Blocked users from challenges will appear here",
+                        showsChevron: false
+                    )
+                } footer: {
+                    Text("You can unblock someone anytime. Unblocking restores social visibility where allowed.")
+                }
+            } else {
+                Section {
+                    ForEach(viewModel.blockedUsers) { item in
+                        HStack(spacing: 12) {
+                            Image(systemName: "person.fill")
+                                .font(.system(size: 13, weight: .semibold))
+                                .foregroundStyle(.white)
+                                .frame(width: 30, height: 30)
+                                .background(
+                                    WorkbenchTheme.deepSea,
+                                    in: RoundedRectangle(cornerRadius: 8, style: .continuous)
+                                )
+
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(item.user.displayName)
+                                    .font(.system(size: 16, weight: .semibold))
+                                    .foregroundStyle(WorkbenchTheme.ink)
+                                if let createdAt = item.createdAt {
+                                    Text(blockedDateText(createdAt))
+                                        .font(.system(size: 12, weight: .medium))
+                                        .foregroundStyle(WorkbenchTheme.secondary)
+                                }
+                            }
+
+                            Spacer(minLength: 0)
+
+                            Button("Unblock") {
+                                pendingUnblock = item
+                            }
+                            .font(.system(size: 13, weight: .semibold))
+                            .foregroundStyle(WorkbenchTheme.deepSea)
+                            .padding(.horizontal, 12)
+                            .padding(.vertical, 7)
+                            .background(WorkbenchTheme.mint.opacity(0.35))
+                            .clipShape(Capsule())
+                            .buttonStyle(.plain)
+                        }
+                        .padding(.vertical, 2)
+                    }
+                } header: {
+                    Text("Blocked")
+                } footer: {
+                    Text("Unblock removes the restriction so you can interact again where the app allows.")
+                }
+            }
+
+            if let status = viewModel.statusMessage {
+                Section {
+                    Text(status)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
                 }
             }
         }
         .scrollContentBackground(.hidden)
-        .tidoraSubpage("Privacy & Data", eyebrow: "ANGLER")
+        .tidoraSubpage("Blocked Users", eyebrow: "ANGLER")
+        .task {
+            await viewModel.loadBlockedUsers()
+        }
+        .refreshable {
+            await viewModel.loadBlockedUsers()
+        }
         .confirmationDialog(
-            "Clear all local trip records?",
-            isPresented: $showClearConfirm,
+            "Unblock this angler?",
+            isPresented: Binding(
+                get: { pendingUnblock != nil },
+                set: { if !$0 { pendingUnblock = nil } }
+            ),
             titleVisibility: .visible
         ) {
-            Button("Clear Local Records", role: .destructive) {
-                do {
-                    try viewModel.clearLocalTripRecords()
-                    clearError = nil
-                } catch {
-                    clearError = error.localizedDescription
+            if let pendingUnblock {
+                Button("Unblock \(pendingUnblock.user.displayName)", role: .destructive) {
+                    Task {
+                        await viewModel.unblockUser(userID: pendingUnblock.user.id)
+                        self.pendingUnblock = nil
+                    }
                 }
             }
-            Button("Cancel", role: .cancel) {}
+            Button("Cancel", role: .cancel) {
+                pendingUnblock = nil
+            }
         } message: {
-            Text("This cannot be undone on this device. Cloud data, if any, is unchanged.")
+            Text("They will be removed from your block list.")
         }
+    }
+
+    private func blockedDateText(_ date: Date) -> String {
+        let formatter = DateFormatter()
+        formatter.dateStyle = .medium
+        formatter.timeStyle = .none
+        return "Blocked \(formatter.string(from: date))"
     }
 }
 
@@ -269,27 +327,6 @@ struct AnglerSupportAboutView: View {
 
     var body: some View {
         List {
-            Section {
-                Link(destination: viewModel.supportURL) {
-                    AnglerSettingsIconRow(
-                        icon: "bubble.left.and.bubble.right.fill",
-                        tint: WorkbenchTheme.mint,
-                        title: "Contact Support",
-                        showsChevron: true
-                    )
-                }
-                AnglerSettingsIconRow(
-                    icon: "exclamationmark.bubble.fill",
-                    tint: WorkbenchTheme.secondary,
-                    title: "Reports & Blocked Users",
-                    value: "Coming soon",
-                    showsChevron: false
-                )
-                Text("Coming soon for meetup safety tools.")
-                    .font(.footnote)
-                    .foregroundStyle(.secondary)
-            }
-
             Section("Legal") {
                 Link(destination: viewModel.termsURL) {
                     AnglerSettingsIconRow(
@@ -317,20 +354,6 @@ struct AnglerSupportAboutView: View {
                     value: viewModel.appVersionText,
                     showsChevron: false
                 )
-            }
-
-            Section("Uni Mini Program") {
-                NavigationLink {
-                    KnowledgePlazaUniMPTestView()
-                } label: {
-                    AnglerSettingsIconRow(
-                        icon: "square.stack.3d.up.fill",
-                        tint: WorkbenchTheme.amber,
-                        title: "Knowledge Plaza (UniMP Test)",
-                        value: "SDK \(UniMiniAppConfig.sdkVersion) · open / args / close",
-                        showsChevron: true
-                    )
-                }
             }
         }
         .scrollContentBackground(.hidden)

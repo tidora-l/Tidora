@@ -68,7 +68,7 @@ private struct TabBarVisibilityController: UIViewControllerRepresentable {
             guard let tabBarController else { return }
             let tabBar = tabBarController.tabBar
             guard appliedHidden != hidden || tabBar.isHidden != hidden else {
-                tabBar.isUserInteractionEnabled = true
+                tabBar.isUserInteractionEnabled = !hidden
                 return
             }
 
@@ -78,7 +78,9 @@ private struct TabBarVisibilityController: UIViewControllerRepresentable {
             let offscreen = CGAffineTransform(translationX: 0, y: distance)
 
             tabBar.layer.removeAllAnimations()
-            tabBar.isUserInteractionEnabled = true
+            // Keep interaction off while hidden/animating away so it cannot steal taps
+            // from bottom content (e.g. Log Out / Delete on Account).
+            tabBar.isUserInteractionEnabled = !hidden
             tabBar.isHidden = false
 
             if !hidden, appliedHidden == true {
@@ -89,6 +91,7 @@ private struct TabBarVisibilityController: UIViewControllerRepresentable {
             let updates = {
                 tabBar.alpha = hidden ? 0 : 1
                 tabBar.transform = hidden ? offscreen : .identity
+                tabBar.isUserInteractionEnabled = !hidden
                 tabBarController.view.layoutIfNeeded()
             }
 
@@ -120,10 +123,10 @@ private struct TabBarVisibilityController: UIViewControllerRepresentable {
         private func finalize(hidden: Bool) {
             guard let tabBar = tabBarController?.tabBar else { return }
             appliedHidden = hidden
-            tabBar.isUserInteractionEnabled = true
             tabBar.isHidden = hidden
-            tabBar.alpha = 1
-            tabBar.transform = .identity
+            tabBar.isUserInteractionEnabled = !hidden
+            tabBar.alpha = hidden ? 0 : 1
+            tabBar.transform = hidden ? CGAffineTransform(translationX: 0, y: 120) : .identity
             tabBar.superview?.setNeedsLayout()
             tabBar.superview?.layoutIfNeeded()
         }

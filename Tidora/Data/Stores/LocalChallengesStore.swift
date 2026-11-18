@@ -5,8 +5,9 @@ final class LocalChallengesStore {
     private let jsonStore: LocalJSONFileStore
     private let fileName = "fishing_challenges.json"
 
-    init(jsonStore: LocalJSONFileStore = LocalJSONFileStore()) {
-        self.jsonStore = jsonStore
+    init(jsonStore: LocalJSONFileStore? = nil) {
+        // Default args are nonisolated; construct MainActor store in the body.
+        self.jsonStore = jsonStore ?? LocalJSONFileStore()
     }
 
     func loadChallenges() throws -> [FishingChallenge] {

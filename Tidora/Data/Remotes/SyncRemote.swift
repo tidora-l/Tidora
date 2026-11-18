@@ -35,4 +35,16 @@ final class SyncRemote {
         let envelope = try await apiClient.send(endpoint, as: APIEnvelope<SyncSnapshotDTO>.self)
         return envelope.data
     }
+
+    func deleteTrip(id: String) async throws {
+        let endpoint = APIEndpoint(
+            path: "/api/sync/trips/\(id)",
+            method: .delete
+        )
+        struct DeleteTripDTO: Decodable {
+            var ok: Bool?
+            var tripID: String?
+        }
+        _ = try await apiClient.send(endpoint, as: APIEnvelope<DeleteTripDTO>.self)
+    }
 }

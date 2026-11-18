@@ -16,6 +16,7 @@ struct TidoraApp: App {
     @Environment(\.scenePhase) private var scenePhase
 
     init() {
+        KingfisherImageCacheBootstrap.configure()
         let container: ModelContainer
         do {
             container = try ModelContainer(for: WeatherSnapshotRecord.self)

@@ -39,9 +39,10 @@ nonisolated enum CatchPhotoStore {
     /// `photoURL` should only be persisted when `uploaded == true`.
     static func saveJPEG(_ data: Data, preferredName: String? = nil) async throws -> CatchPhotoSaveResult {
         try ensureDirectory()
+        let compressed = ImageCompressor.jpegData(from: data, options: .catchPhoto)
         let fileName = preferredName ?? "\(UUID().uuidString).jpg"
         let localURL = directoryURL.appendingPathComponent(fileName)
-        try data.write(to: localURL, options: .atomic)
+        try compressed.write(to: localURL, options: .atomic)
 
         let objectPath = "\(SupabaseMediaFolder.images.rawValue)/\(fileName)"
 
@@ -53,7 +54,7 @@ nonisolated enum CatchPhotoStore {
 
         do {
             _ = try await SupabaseStorageClient.shared.uploadJPEG(
-                data,
+                compressed,
                 folder: .images,
                 fileName: fileName
             )
@@ -73,8 +74,9 @@ nonisolated enum CatchPhotoStore {
     /// Local-only save used when upload must be deferred.
     static func cacheJPEGLocally(_ data: Data, fileName: String) throws {
         try ensureDirectory()
+        let compressed = ImageCompressor.jpegData(from: data, options: .catchPhoto)
         let url = directoryURL.appendingPathComponent(fileName)
-        try data.write(to: url, options: .atomic)
+        try compressed.write(to: url, options: .atomic)
     }
 
     static func loadImage(fileName: String?) -> UIImage? {

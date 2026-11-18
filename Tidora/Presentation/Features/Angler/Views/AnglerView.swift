@@ -5,7 +5,7 @@ import UIKit
 struct AnglerView: View {
     @Bindable var viewModel: AnglerViewModel
     @State private var coverItem: PhotosPickerItem?
-    @State private var showKnowledge = false
+    @State private var isOpeningKnowledgePlaza = false
 
     var body: some View {
         NavigationStack {
@@ -55,13 +55,13 @@ struct AnglerView: View {
             .navigationDestination(isPresented: $viewModel.showFishAtlas) {
                 FishAtlasView(stats: viewModel.atlasSpeciesStats)
             }
-            .navigationDestination(isPresented: $showKnowledge) {
-                KnowledgePlazaUniMPTestView()
-            }
             .sheet(item: $viewModel.openedTrip) { trip in
                 SavedTripDetailView(
                     trip: trip,
-                    weatherSnapshot: viewModel.weatherSnapshot(for: trip.id)
+                    weatherSnapshot: viewModel.weatherSnapshot(for: trip.id),
+                    onDelete: {
+                        Task { await viewModel.deleteTripRecord(id: trip.id) }
+                    }
                 )
             }
             .overlay(alignment: .top) {
@@ -161,9 +161,8 @@ struct AnglerView: View {
                 .resizable()
                 .scaledToFill()
         } else {
-            Image("backgd")
-                .resizable()
-                .scaledToFill()
+            // No default cover image — solid wash until the user picks one.
+            WorkbenchTheme.deepSea
         }
     }
 
@@ -224,10 +223,10 @@ struct AnglerView: View {
     }
 
     private var atlasCard: some View {
-        Button {
-            viewModel.showFishAtlas = true
-        } label: {
-            VStack(alignment: .leading, spacing: 14) {
+        VStack(alignment: .leading, spacing: 14) {
+            Button {
+                viewModel.showFishAtlas = true
+            } label: {
                 HStack(alignment: .top, spacing: 12) {
                     VStack(alignment: .leading, spacing: 4) {
                         Text("FIELD GUIDE")
@@ -247,41 +246,39 @@ struct AnglerView: View {
                         .foregroundStyle(WorkbenchTheme.secondary)
                         .padding(.top, 8)
                 }
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("Open fish atlas")
 
-                HStack(spacing: 8) {
-                    ForEach(atlasPreview) { species in
-                        atlasPreviewTile(species)
-                    }
-                    if atlasPreview.count < 4 {
-                        ForEach(0..<(4 - atlasPreview.count), id: \.self) { _ in
-                            RoundedRectangle(cornerRadius: 12, style: .continuous)
-                                .fill(WorkbenchTheme.pageBackground)
-                                .frame(height: 64)
-                                .overlay {
-                                    Image(systemName: "fish")
-                                        .font(.system(size: 16, weight: .medium))
-                                        .foregroundStyle(WorkbenchTheme.secondary.opacity(0.35))
-                                }
+            ScrollView(.horizontal, showsIndicators: false) {
+                LazyHStack(spacing: 8) {
+                    ForEach(atlasScrollSpecies) { species in
+                        Button {
+                            viewModel.showFishAtlas = true
+                        } label: {
+                            atlasPreviewTile(species)
                         }
+                        .buttonStyle(.plain)
                     }
                 }
+                .padding(.horizontal, 16)
             }
-            .padding(16)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .background(WorkbenchTheme.surface)
-            .clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
-            .shadow(color: .black.opacity(0.08), radius: 16, y: 8)
+            .padding(.horizontal, -16)
         }
-        .buttonStyle(.plain)
-        .accessibilityLabel("Open fish atlas")
+        .padding(.vertical, 16)
+        .padding(.horizontal, 16)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(WorkbenchTheme.surface)
+        .clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
+        .shadow(color: .black.opacity(0.08), radius: 16, y: 8)
     }
 
-    private var atlasPreview: [InsightsSpeciesStat] {
+    /// Full atlas strip: unlocked species first, then locked.
+    private var atlasScrollSpecies: [InsightsSpeciesStat] {
         let unlocked = viewModel.atlasSpeciesStats.filter(\.isUnlocked)
-        if unlocked.isEmpty {
-            return Array(viewModel.atlasSpeciesStats.prefix(4))
-        }
-        return Array(unlocked.prefix(4))
+        let locked = viewModel.atlasSpeciesStats.filter { !$0.isUnlocked }
+        return unlocked + locked
     }
 
     private func atlasPreviewTile(_ species: InsightsSpeciesStat) -> some View {
@@ -292,30 +289,53 @@ struct AnglerView: View {
                 .saturation(species.isUnlocked ? 1 : 0)
                 .opacity(species.isUnlocked ? 1 : 0.35)
         }
-        .frame(maxWidth: .infinity)
-        .frame(height: 64)
+        .frame(width: 72, height: 64)
     }
 
     private var knowledgeFAB: some View {
         Button {
-            showKnowledge = true
+            requestOpenKnowledgePlaza()
         } label: {
-            Image(systemName: "book.closed.fill")
-                .font(.system(size: 20, weight: .semibold))
-                .foregroundStyle(.white)
-                .frame(width: 58, height: 58)
-                .background(
-                    LinearGradient(
-                        colors: [WorkbenchTheme.deepSea, Color(red: 0.1, green: 0.28, blue: 0.34)],
-                        startPoint: .topLeading,
-                        endPoint: .bottomTrailing
-                    )
+            ZStack {
+                Image(systemName: "book.closed.fill")
+                    .font(.system(size: 20, weight: .semibold))
+                    .foregroundStyle(.white)
+                    .opacity(isOpeningKnowledgePlaza ? 0.35 : 1)
+
+                if isOpeningKnowledgePlaza {
+                    ProgressView()
+                        .tint(.white)
+                }
+            }
+            .frame(width: 58, height: 58)
+            .background(
+                LinearGradient(
+                    colors: [WorkbenchTheme.deepSea, Color(red: 0.1, green: 0.28, blue: 0.34)],
+                    startPoint: .topLeading,
+                    endPoint: .bottomTrailing
                 )
-                .clipShape(Circle())
-                .shadow(color: WorkbenchTheme.deepSea.opacity(0.35), radius: 14, y: 6)
+            )
+            .clipShape(Circle())
+            .shadow(color: WorkbenchTheme.deepSea.opacity(0.35), radius: 14, y: 6)
         }
         .buttonStyle(.plain)
-        .accessibilityLabel("Fishing knowledge")
+        .disabled(isOpeningKnowledgePlaza)
+        .accessibilityLabel("Open Dockside")
+    }
+
+    private func requestOpenKnowledgePlaza() {
+        guard !isOpeningKnowledgePlaza else { return }
+        isOpeningKnowledgePlaza = true
+        // Guest browse: no Tidora token/avatar until Dockside requests Continue-to-Dockside.
+        UniMiniAppManager.shared.openKnowledgePlaza { result in
+            isOpeningKnowledgePlaza = false
+            switch result {
+            case .success:
+                break
+            case let .failure(error):
+                viewModel.statusMessage = error.localizedDescription
+            }
+        }
     }
 
     private var firstTripCard: some View {
@@ -349,25 +369,25 @@ struct AnglerView: View {
     private var accountLinks: some View {
         VStack(spacing: 10) {
             NavigationLink {
-                AnglerAccountMeetupsView(viewModel: viewModel)
+                AnglerAccountView(viewModel: viewModel)
             } label: {
                 settingsRow(
-                    icon: "person.2.fill",
+                    icon: "person.fill",
                     tint: WorkbenchTheme.deepSea,
-                    title: "Account & Meetups",
+                    title: "Account",
                     subtitle: accountSubtitle
                 )
             }
             .buttonStyle(.plain)
 
             NavigationLink {
-                AnglerPrivacyDataView(viewModel: viewModel)
+                AnglerBlockedUsersView(viewModel: viewModel)
             } label: {
                 settingsRow(
-                    icon: "lock.shield.fill",
-                    tint: Color(red: 0.35, green: 0.52, blue: 0.58),
-                    title: "Privacy & Data",
-                    subtitle: "Private by default · manage local records"
+                    icon: "person.slash.fill",
+                    tint: Color(red: 0.45, green: 0.28, blue: 0.32),
+                    title: "Blocked Users",
+                    subtitle: blockedUsersSubtitle
                 )
             }
             .buttonStyle(.plain)
@@ -378,7 +398,18 @@ struct AnglerView: View {
         if viewModel.isSignedIn {
             return viewModel.accountEmail.isEmpty ? "Signed in" : viewModel.accountEmail
         }
-        return "Sign in · meetups · account controls"
+        return "Sign in · sync · account controls"
+    }
+
+    private var blockedUsersSubtitle: String {
+        if viewModel.isSignedIn {
+            let count = viewModel.blockedUsers.count
+            if count == 0 {
+                return "No blocked anglers · manage unblock"
+            }
+            return count == 1 ? "1 blocked angler" : "\(count) blocked anglers"
+        }
+        return "Sign in to manage your block list"
     }
 
     private var supportLink: some View {
@@ -424,24 +455,12 @@ struct AnglerView: View {
         guard let item else { return }
         guard let data = try? await item.loadTransferable(type: Data.self),
               let image = UIImage(data: data),
-              let jpeg = Self.jpegData(from: image) else {
+              let jpeg = ImageCompressor.jpegData(from: image, options: .cover) else {
             return
         }
         await MainActor.run {
             viewModel.setHomeBackground(jpeg)
             coverItem = nil
         }
-    }
-
-    private static func jpegData(from image: UIImage, maxEdge: CGFloat = 1600) -> Data? {
-        let size = image.size
-        let longest = max(size.width, size.height)
-        let scale = longest > maxEdge ? maxEdge / longest : 1
-        let target = CGSize(width: size.width * scale, height: size.height * scale)
-        let renderer = UIGraphicsImageRenderer(size: target)
-        let rendered = renderer.image { _ in
-            image.draw(in: CGRect(origin: .zero, size: target))
-        }
-        return rendered.jpegData(compressionQuality: 0.82)
     }
 }

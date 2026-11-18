@@ -5,8 +5,8 @@ final class LocalTripSessionStore: TripSessionPort {
     private let activeFile = "active_trip.json"
     private let historyFile = "completed_trips.json"
 
-    init(jsonStore: LocalJSONFileStore = LocalJSONFileStore()) {
-        self.jsonStore = jsonStore
+    init(jsonStore: LocalJSONFileStore? = nil) {
+        self.jsonStore = jsonStore ?? LocalJSONFileStore()
     }
 
     func loadActiveTrip() throws -> TripSession? {
@@ -38,6 +38,12 @@ final class LocalTripSessionStore: TripSessionPort {
         } else {
             trips.insert(next, at: 0)
         }
+        try jsonStore.write(trips, to: historyFile)
+    }
+
+    func deleteCompletedTrip(id: String) throws {
+        var trips = try loadCompletedTrips()
+        trips.removeAll { $0.id == id }
         try jsonStore.write(trips, to: historyFile)
     }
 }

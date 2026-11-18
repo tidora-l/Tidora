@@ -111,6 +111,15 @@ final class URLSessionAPIClient: APIClient {
 
             if httpResponse.statusCode == 401 {
                 onUnauthorized?()
+                if let envelope = try? decoder.decode(APIErrorEnvelope.self, from: data) {
+                    let details = envelope.error?.details?.trimmingCharacters(in: .whitespacesAndNewlines)
+                    if let details, !details.isEmpty {
+                        throw NetworkError.serverMessage(details)
+                    }
+                    if !envelope.message.isEmpty {
+                        throw NetworkError.serverMessage(envelope.message)
+                    }
+                }
                 throw NetworkError.unauthorized
             }
 

@@ -22,7 +22,7 @@ struct KnowledgePlazaUniMPTestView: View {
                     .foregroundStyle(.secondary)
             }
 
-            Section("Knowledge Plaza config") {
+            Section("Dockside config") {
                 if descriptor.isConfigured {
                     LabeledContent("AppID", value: descriptor.appID)
                     LabeledContent("WGT", value: "\(descriptor.wgtResourceName).wgt")
@@ -42,7 +42,7 @@ struct KnowledgePlazaUniMPTestView: View {
                 LabeledContent("language", value: language)
                 LabeledContent("length unit", value: lengthUnit)
                 LabeledContent("weight unit", value: weightUnit)
-                Text("Passed via DCUniMPConfiguration.extraData: language, units, apiBaseURL (Info.plist), and accessToken (Keychain session).")
+                Text("Guest open: language, units, apiBaseURL, guest=true. Token and avatar are granted later via dockside.requestSession when the user posts.")
                     .font(.footnote)
                     .foregroundStyle(.secondary)
             }
@@ -52,7 +52,7 @@ struct KnowledgePlazaUniMPTestView: View {
                     openPlaza()
                 } label: {
                     HStack {
-                        Text("Open Knowledge Plaza")
+                        Text("Open Dockside")
                         Spacer()
                         if isBusy { ProgressView().controlSize(.small) }
                     }
@@ -86,7 +86,7 @@ struct KnowledgePlazaUniMPTestView: View {
             isBusy = false
             switch result {
             case .success:
-                statusMessage = "Opened Knowledge Plaza. Close from capsule or tap Close Mini Program to return."
+                statusMessage = "Opened Dockside (guest). Posting will request Continue to Dockside."
             case let .failure(error):
                 statusMessage = error.localizedDescription
             }

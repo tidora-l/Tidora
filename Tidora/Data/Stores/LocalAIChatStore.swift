@@ -4,8 +4,8 @@ final class LocalAIChatStore: AIChatPort {
     private let jsonStore: LocalJSONFileStore
     private let fileName = "ai_chat_messages.json"
 
-    init(jsonStore: LocalJSONFileStore = LocalJSONFileStore()) {
-        self.jsonStore = jsonStore
+    init(jsonStore: LocalJSONFileStore? = nil) {
+        self.jsonStore = jsonStore ?? LocalJSONFileStore()
     }
 
     func loadMessages() throws -> [FishingChatMessageItem] {

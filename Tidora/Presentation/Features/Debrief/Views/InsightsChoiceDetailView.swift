@@ -4,7 +4,22 @@ struct InsightsChoiceDetailView: View {
     let choice: InsightsChoiceStat
     let trips: [TripSession]
     var weatherSnapshot: (String) -> WeatherSnapshotPayload?
+    var onDeleteTrip: ((String) -> Void)? = nil
     @State private var openedTrip: TripSession?
+    @State private var visibleTrips: [TripSession]
+
+    init(
+        choice: InsightsChoiceStat,
+        trips: [TripSession],
+        weatherSnapshot: @escaping (String) -> WeatherSnapshotPayload?,
+        onDeleteTrip: ((String) -> Void)? = nil
+    ) {
+        self.choice = choice
+        self.trips = trips
+        self.weatherSnapshot = weatherSnapshot
+        self.onDeleteTrip = onDeleteTrip
+        _visibleTrips = State(initialValue: trips)
+    }
 
     var body: some View {
         NavigationStack {
@@ -21,7 +36,12 @@ struct InsightsChoiceDetailView: View {
             .sheet(item: $openedTrip) { trip in
                 SavedTripDetailView(
                     trip: trip,
-                    weatherSnapshot: weatherSnapshot(trip.id)
+                    weatherSnapshot: weatherSnapshot(trip.id),
+                    onDelete: {
+                        onDeleteTrip?(trip.id)
+                        visibleTrips.removeAll { $0.id == trip.id }
+                        openedTrip = nil
+                    }
                 )
             }
         }
@@ -59,11 +79,11 @@ struct InsightsChoiceDetailView: View {
                 .font(.system(size: 18, weight: .bold, design: .serif))
                 .foregroundStyle(WorkbenchTheme.ink)
 
-            if trips.isEmpty {
+            if visibleTrips.isEmpty {
                 Text("No linked trips.")
                     .foregroundStyle(WorkbenchTheme.secondary)
             } else {
-                ForEach(trips) { trip in
+                ForEach(visibleTrips) { trip in
                     Button {
                         openedTrip = trip
                     } label: {

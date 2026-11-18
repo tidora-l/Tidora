@@ -208,10 +208,8 @@ struct CreateChallengeSheet: View {
             Image("vs-vs")
                 .resizable()
                 .scaledToFit()
-                .frame(width: 40, height: 40)
-                .frame(width: 48, height: 48)
-                .background(.white.opacity(0.14))
-                .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+                .frame(width: 64, height: 64)
+                .accessibilityHidden(true)
 
             VStack(alignment: .leading, spacing: 4) {
                 Text("Set the rules once")

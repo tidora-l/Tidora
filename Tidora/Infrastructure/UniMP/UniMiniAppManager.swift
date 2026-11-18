@@ -1,3 +1,4 @@
+import CryptoKit
 import Foundation
 import UIKit
 
@@ -31,6 +32,8 @@ final class UniMiniAppManager: NSObject, DCUniMPSDKEngineDelegate {
     private(set) var isSDKInitialized = false
     private var activeInstance: DCUniMPInstance?
     private var activeAppID: String?
+    /// Restored after UniMP closes. Used to force English SDK system dialogs.
+    private var previousAppleLanguages: [Any]?
 
     private override init() {
         super.init()
@@ -46,8 +49,21 @@ final class UniMiniAppManager: NSObject, DCUniMPSDKEngineDelegate {
         #endif
         DCUniMPSDKEngine.initSDKEnvironment(launchOptions: options as! [AnyHashable: Any])
         DCUniMPSDKEngine.setDelegate(self)
+        ensureCapsuleChromeVisible()
         isSDKInitialized = true
         AppLogger.info("UniMP SDK \(UniMiniAppConfig.sdkVersion) initialized (HBuilderX \(UniMiniAppConfig.hbuilderChangelogID))")
+    }
+
+    /// System capsule (··· | ×) is Dockside's global exit control. Keep it visible and
+    /// high-contrast against the dark Dockside topbar (previous dark style looked "gone").
+    private func ensureCapsuleChromeVisible() {
+        DCUniMPSDKEngine.setCapsuleButtonHidden(false)
+        let capsuleStyle = DCUniMPCapsuleButtonStyle()
+        capsuleStyle.backgroundColor = "rgba(255,255,255,0.92)"
+        capsuleStyle.textColor = "#102C38"
+        capsuleStyle.highlightColor = "rgba(240,246,242,0.96)"
+        capsuleStyle.borderColor = "rgba(16,44,56,0.18)"
+        DCUniMPSDKEngine.configCapsuleButtonStyle(capsuleStyle)
     }
 
     func applicationDidBecomeActive(_ application: UIApplication) {
@@ -95,9 +111,25 @@ final class UniMiniAppManager: NSObject, DCUniMPSDKEngineDelegate {
             throw UniMiniAppError.wgtMissing(resourceName: resourceName)
         }
 
+        let fingerprint: String
+        do {
+            let data = try Data(contentsOf: URL(fileURLWithPath: wgtPath), options: .mappedIfSafe)
+            fingerprint = SHA256.hash(data: data)
+                .map { String(format: "%02x", $0) }
+                .joined()
+        } catch {
+            throw UniMiniAppError.installFailed(
+                message: "Unable to fingerprint bundled \(resourceName).wgt: \(error.localizedDescription)"
+            )
+        }
+
         let exists = DCUniMPSDKEngine.isExistsUniMP(appID)
         let stored = UniMiniAppConfig.storedInstalledVersion(for: appID)
-        let needsInstall = !exists || stored != descriptor.resourceVersion
+        let storedFingerprint = UniMiniAppConfig.storedInstalledFingerprint(for: appID)
+        let needsInstall =
+            !exists
+            || stored != descriptor.resourceVersion
+            || storedFingerprint != fingerprint
 
         if needsInstall {
             do {
@@ -110,7 +142,10 @@ final class UniMiniAppManager: NSObject, DCUniMPSDKEngineDelegate {
                 throw UniMiniAppError.installFailed(message: error.localizedDescription)
             }
             UniMiniAppConfig.setStoredInstalledVersion(descriptor.resourceVersion, for: appID)
-            AppLogger.info("Installed UniMP \(appID) resourceVersion=\(descriptor.resourceVersion)")
+            UniMiniAppConfig.setStoredInstalledFingerprint(fingerprint, for: appID)
+            AppLogger.info(
+                "Installed UniMP \(appID) resourceVersion=\(descriptor.resourceVersion) fingerprint=\(fingerprint.prefix(12))"
+            )
         }
 
         let info = DCUniMPSDKEngine.getUniMPVersionInfo(withAppid: appID) as? [String: Any]
@@ -142,13 +177,21 @@ final class UniMiniAppManager: NSObject, DCUniMPSDKEngineDelegate {
         configuration.extraData = extraData
         configuration.enableBackground = enableBackground
 
+        // UniMP SDK system dialogs (version mismatch, exit toast) follow AppleLanguages.
+        // Prefer English while Dockside is open so Chinese device locale does not force zh UI.
+        preferEnglishLocalizationForUniMP()
+        // Re-assert capsule every open — some SDK paths reset chrome after close.
+        ensureCapsuleChromeVisible()
+
         DCUniMPSDKEngine.openUniMP(descriptor.appID, configuration: configuration) { [weak self] instance, error in
             DispatchQueue.main.async {
                 if let instance {
                     self?.activeInstance = instance
                     self?.activeAppID = descriptor.appID
+                    self?.ensureCapsuleChromeVisible()
                     completion?(.success(()))
                 } else {
+                    self?.restoreLocalizationAfterUniMP()
                     let message = error?.localizedDescription ?? "unknown open error"
                     completion?(.failure(.openFailed(message: message)))
                 }
@@ -156,36 +199,98 @@ final class UniMiniAppManager: NSObject, DCUniMPSDKEngineDelegate {
         }
     }
 
+    private func preferEnglishLocalizationForUniMP() {
+        let defaults = UserDefaults.standard
+        if previousAppleLanguages == nil {
+            previousAppleLanguages = defaults.array(forKey: "AppleLanguages")
+        }
+        defaults.set(["en"], forKey: "AppleLanguages")
+        defaults.synchronize()
+    }
+
+    private func restoreLocalizationAfterUniMP() {
+        let defaults = UserDefaults.standard
+        if let previous = previousAppleLanguages {
+            defaults.set(previous, forKey: "AppleLanguages")
+        } else {
+            defaults.removeObject(forKey: "AppleLanguages")
+        }
+        previousAppleLanguages = nil
+        defaults.synchronize()
+    }
+
+    /// Opens Dockside in guest browse mode. No Tidora account token or avatar is passed until
+    /// the mini program requests a Continue-to-Dockside grant (e.g. before compose).
     func openKnowledgePlaza(
         language: String = "en",
         lengthUnit: String = "cm",
         weightUnit: String = "kg",
-        accessToken: String? = nil,
         apiBaseURL: URL? = nil,
         path: String? = nil,
         completion: ((Result<Void, UniMiniAppError>) -> Void)? = nil
     ) {
-        let resolvedToken =
-            accessToken
-            ?? SessionTokenStore(secureStore: KeychainStore()).accessToken
-            ?? ""
         let resolvedBaseURL = (apiBaseURL ?? AppEnvironment.apiBaseURL).absoluteString
+        var extra: [String: Any] = [
+            "language": language,
+            "units": [
+                "length": lengthUnit,
+                "weight": weightUnit,
+            ],
+            "source": "tidora-ios",
+            "apiBaseURL": resolvedBaseURL,
+            "guest": true,
+            "appVersion": UniMiniAppConfig.descriptor(for: .knowledgePlaza).resourceVersion,
+        ]
+        extra["termsOfServiceURL"] = AppEnvironment.termsOfServiceURL.absoluteString
+        extra["privacyPolicyURL"] = AppEnvironment.privacyPolicyURL.absoluteString
+        extra["supportURL"] = AppEnvironment.supportURL.absoluteString
 
         open(
             slot: .knowledgePlaza,
             path: path,
-            extraData: [
-                "language": language,
-                "units": [
-                    "length": lengthUnit,
-                    "weight": weightUnit,
-                ],
-                "source": "tidora-ios",
-                "apiBaseURL": resolvedBaseURL,
-                "accessToken": resolvedToken,
-            ],
+            extraData: extra,
             completion: completion
         )
+    }
+
+    /// JPEG data URL from Documents/angler_avatar.jpg (same file as Angler home).
+    static func hostAvatarDataURLPublic(maxSide: CGFloat = 256, quality: CGFloat = 0.72) -> String? {
+        hostAvatarDataURL(maxSide: maxSide, quality: quality)
+    }
+
+    /// JPEG data URL from Documents/angler_home_background.jpg when the user set a cover.
+    static func hostCoverDataURLPublic(maxSide: CGFloat = 1200, quality: CGFloat = 0.78) -> String? {
+        hostImageDataURL(fileName: "angler_home_background.jpg", maxSide: maxSide, quality: quality)
+    }
+
+    private static func hostAvatarDataURL(maxSide: CGFloat = 256, quality: CGFloat = 0.72) -> String? {
+        hostImageDataURL(fileName: "angler_avatar.jpg", maxSide: maxSide, quality: quality)
+    }
+
+    private static func hostImageDataURL(
+        fileName: String,
+        maxSide: CGFloat,
+        quality: CGFloat
+    ) -> String? {
+        let docs = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first
+            ?? FileManager.default.temporaryDirectory
+        let fileURL = docs.appendingPathComponent(fileName)
+        guard FileManager.default.fileExists(atPath: fileURL.path),
+              let image = UIImage(contentsOfFile: fileURL.path) else {
+            return nil
+        }
+
+        let longest = max(image.size.width, image.size.height)
+        let scale = longest > maxSide ? maxSide / longest : 1
+        let target = CGSize(width: image.size.width * scale, height: image.size.height * scale)
+        let renderer = UIGraphicsImageRenderer(size: target)
+        let scaled = renderer.image { _ in
+            image.draw(in: CGRect(origin: .zero, size: target))
+        }
+        guard let data = scaled.jpegData(compressionQuality: quality), !data.isEmpty else {
+            return nil
+        }
+        return "data:image/jpeg;base64,\(data.base64EncodedString())"
     }
 
     func close(completion: ((Bool) -> Void)? = nil) {
@@ -218,10 +323,145 @@ final class UniMiniAppManager: NSObject, DCUniMPSDKEngineDelegate {
             activeInstance = nil
             activeAppID = nil
         }
+        restoreLocalizationAfterUniMP()
         AppLogger.info("UniMP closed: \(appid)")
     }
 
     func defaultMenuItemClicked(_ appid: String, identifier: String) {
         AppLogger.info("UniMP menu item \(identifier) for \(appid)")
+    }
+
+    func onUniMPEventReceive(
+        _ appid: String,
+        event: String,
+        data: Any?,
+        callback: DCUniMPKeepAliveCallback?
+    ) {
+        switch event {
+        case "dockside.close":
+            DispatchQueue.main.async {
+                callback?(
+                    [
+                        "ok": true,
+                    ] as [String: Any],
+                    false
+                )
+                self.close()
+            }
+        case "dockside.logout":
+            DispatchQueue.main.async {
+                KnowledgePlazaProfileShareConsent.authorized = nil
+                callback?(
+                    [
+                        "ok": true,
+                    ] as [String: Any],
+                    false
+                )
+            }
+        case "dockside.requestSession":
+            DispatchQueue.main.async {
+                self.handleDocksideSessionRequest(callback: callback)
+            }
+        case "dockside.requestMediaCall":
+            DispatchQueue.main.async {
+                self.handleDocksideMediaCallRequest(data: data, callback: callback)
+            }
+        default:
+            AppLogger.info("Unhandled UniMP event \(event) from \(appid)")
+            callback?(
+                [
+                    "ok": false,
+                    "code": "UNHANDLED_EVENT",
+                    "message": "Unsupported Dockside host event",
+                ] as [String: Any],
+                false
+            )
+        }
+    }
+
+    private func handleDocksideMediaCallRequest(
+        data: Any?,
+        callback: DCUniMPKeepAliveCallback?
+    ) {
+        let payload = data as? [String: Any] ?? [:]
+        let modeRaw = (payload["mode"] as? String)?.lowercased() ?? "voice"
+        let mode: AgoraCallMode = modeRaw == "video" ? .video : .voice
+        let peerName = (payload["peerName"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        let peerAvatarURL = (payload["peerAvatarURL"] as? String)?
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        let peerId = (payload["peerId"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines)
+        let conversationId = (payload["conversationId"] as? String)?
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+
+        AppLogger.info(
+            "Dockside media call requested mode=\(mode.rawValue) peer=\(peerName.isEmpty ? "unknown" : peerName)"
+        )
+
+        DocksideMediaCallPresenter.shared.present(
+            mode: mode,
+            peerName: peerName,
+            peerAvatarURL: (peerAvatarURL?.isEmpty == false) ? peerAvatarURL : nil,
+            peerId: (peerId?.isEmpty == false) ? peerId : nil,
+            conversationId: (conversationId?.isEmpty == false) ? conversationId : nil
+        ) { result in
+            callback?(result, false)
+        }
+    }
+
+    private func handleDocksideSessionRequest(callback: DCUniMPKeepAliveCallback?) {
+        let token = SessionTokenStore(secureStore: KeychainStore()).accessToken ?? ""
+        guard !token.isEmpty else {
+            callback?(
+                [
+                    "ok": false,
+                    "code": "NOT_SIGNED_IN",
+                    "message": "Sign in on Tidora first",
+                ] as [String: Any],
+                false
+            )
+            return
+        }
+
+        let profile = AuthProfileStore(secureStore: KeychainStore()).profile
+        let displayName = {
+            if let name = profile?.displayName.trimmingCharacters(in: .whitespacesAndNewlines),
+               !name.isEmpty {
+                return name
+            }
+            return "Angler"
+        }()
+
+        // Returning users who already continued can reuse the grant without another prompt.
+        if KnowledgePlazaProfileShareConsent.isAuthorized {
+            var payload: [String: Any] = [
+                "ok": true,
+                "accessToken": token,
+                "displayName": displayName,
+            ]
+            if let avatarDataURL = Self.hostAvatarDataURL() {
+                payload["avatarDataURL"] = avatarDataURL
+            }
+            if let coverDataURL = Self.hostCoverDataURLPublic() {
+                payload["coverDataURL"] = coverDataURL
+            }
+            callback?(payload, false)
+            return
+        }
+
+        let avatar = Self.loadHostAvatarImage()
+        DocksideSessionGrantPresenter.shared.presentGrant(
+            displayName: displayName,
+            avatarImage: avatar
+        ) { payload in
+            callback?(payload, false)
+        }
+    }
+
+    private static func loadHostAvatarImage() -> UIImage? {
+        let docs = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first
+            ?? FileManager.default.temporaryDirectory
+        let fileURL = docs.appendingPathComponent("angler_avatar.jpg")
+        guard FileManager.default.fileExists(atPath: fileURL.path) else { return nil }
+        return UIImage(contentsOfFile: fileURL.path)
     }
 }

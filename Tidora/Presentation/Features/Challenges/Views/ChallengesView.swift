@@ -87,6 +87,17 @@ struct ChallengesView: View {
                 } message: {
                     Text(viewModel.errorMessage ?? "")
                 }
+                .alert(
+                    "Report received",
+                    isPresented: Binding(
+                        get: { viewModel.reportAcceptedMessage != nil },
+                        set: { if !$0 { viewModel.reportAcceptedMessage = nil } }
+                    )
+                ) {
+                    Button("OK", role: .cancel) { viewModel.reportAcceptedMessage = nil }
+                } message: {
+                    Text(viewModel.reportAcceptedMessage ?? "")
+                }
         }
     }
 

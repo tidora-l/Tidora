@@ -18,7 +18,7 @@ final class CloudSyncCoordinator {
         weatherSnapshotStore: WeatherSnapshotPort,
         aiChatStore: AIChatPort,
         syncRemote: SyncRemote,
-        mediaAssetIndex: LocalMediaAssetIndexStore = LocalMediaAssetIndexStore()
+        mediaAssetIndex: LocalMediaAssetIndexStore? = nil
     ) {
         self.catalog = catalog
         self.tripStore = tripStore
@@ -26,7 +26,7 @@ final class CloudSyncCoordinator {
         self.weatherSnapshotStore = weatherSnapshotStore
         self.aiChatStore = aiChatStore
         self.syncRemote = syncRemote
-        self.mediaAssetIndex = mediaAssetIndex
+        self.mediaAssetIndex = mediaAssetIndex ?? LocalMediaAssetIndexStore()
     }
 
     /// Returns `true` when a sync ran, `false` when skipped by throttle.
@@ -79,6 +79,23 @@ final class CloudSyncCoordinator {
         }
 
         lastSyncAt = Date()
+    }
+
+    /// Deletes a completed trip locally and best-effort removes it from the cloud.
+    func deleteTrip(id: String) async throws {
+        let trips = try tripStore.loadCompletedTrips()
+        if let trip = trips.first(where: { $0.id == id }) {
+            for entry in trip.catches {
+                CatchPhotoStore.delete(fileName: entry.photoFileName)
+            }
+        }
+        try tripStore.deleteCompletedTrip(id: id)
+        try? weatherSnapshotStore.deleteSnapshots(tripID: id)
+        do {
+            try await syncRemote.deleteTrip(id: id)
+        } catch {
+            AppLogger.error("Remote trip delete failed: \(error.localizedDescription)")
+        }
     }
 
     /// Fills missing catch `photoURL` from server media_assets when present.

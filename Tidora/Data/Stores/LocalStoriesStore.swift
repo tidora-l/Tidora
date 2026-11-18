@@ -4,8 +4,8 @@ final class LocalStoriesStore: StoriesPort {
     private let jsonStore: LocalJSONFileStore
     private let fileName = "fishing_stories.json"
 
-    init(jsonStore: LocalJSONFileStore = LocalJSONFileStore()) {
-        self.jsonStore = jsonStore
+    init(jsonStore: LocalJSONFileStore? = nil) {
+        self.jsonStore = jsonStore ?? LocalJSONFileStore()
     }
 
     func loadStories() throws -> [FishingStory] {

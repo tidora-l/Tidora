@@ -106,6 +106,7 @@ private struct SpotTripGridCard: View {
             .padding(.horizontal, 12)
             .padding(.top, 10)
             .padding(.bottom, 12)
+            .frame(maxWidth: .infinity, alignment: .leading)
         }
         .background(WorkbenchTheme.surface)
         .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
@@ -115,27 +116,48 @@ private struct SpotTripGridCard: View {
 
     @ViewBuilder
     private var thumbnail: some View {
-        ZStack {
-            LinearGradient(
-                colors: [
-                    WorkbenchTheme.deepSea.opacity(0.08),
-                    WorkbenchTheme.mint.opacity(0.18),
-                ],
-                startPoint: .topLeading,
-                endPoint: .bottomTrailing
-            )
+        GeometryReader { proxy in
+            ZStack {
+                LinearGradient(
+                    colors: [
+                        WorkbenchTheme.deepSea.opacity(0.08),
+                        WorkbenchTheme.mint.opacity(0.18),
+                    ],
+                    startPoint: .topLeading,
+                    endPoint: .bottomTrailing
+                )
 
-            if trip.catches.isEmpty {
-                VStack(spacing: 8) {
-                    WorkbenchIcon(icon: .bucket, size: 40, color: WorkbenchTheme.deepSea.opacity(0.35))
-                    Text("Skunked")
-                        .font(.system(size: 12, weight: .semibold))
-                        .foregroundStyle(WorkbenchTheme.secondary)
+                if trip.catches.isEmpty {
+                    VStack(spacing: 8) {
+                        WorkbenchIcon(icon: .bucket, size: 40, color: WorkbenchTheme.deepSea.opacity(0.35))
+                        Text("Skunked")
+                            .font(.system(size: 12, weight: .semibold))
+                            .foregroundStyle(WorkbenchTheme.secondary)
+                    }
+                } else if let firstCatch = trip.catches.sorted(by: { $0.caughtAt < $1.caughtAt }).first {
+                    coverImage(for: firstCatch, size: proxy.size)
                 }
-            } else {
-                CatchPhotoStack(catches: trip.catches, size: 88, maxVisible: 3)
-                    .padding(.top, 6)
             }
+            .frame(width: proxy.size.width, height: proxy.size.height)
+        }
+    }
+
+    @ViewBuilder
+    private func coverImage(for entry: CatchEntry, size: CGSize) -> some View {
+        if entry.hasRealPhoto {
+            CatchPhotoImage(
+                fileName: entry.photoFileName,
+                photoURL: entry.photoURL,
+                assetName: entry.photoAssetName,
+                contentMode: .fill
+            )
+            .frame(width: size.width, height: size.height)
+            .clipped()
+        } else {
+            SpeciesIllustrationView(
+                assetName: FishSpeciesCatalog.illustrationAssetName(for: entry),
+                size: min(size.width, size.height) * 0.72
+            )
         }
     }
 

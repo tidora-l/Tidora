@@ -4,44 +4,52 @@
 <dict>
 	<key>APIBaseURL</key>
 	<string>https://tidoraserver.vercel.app</string>
-	<key>TermsOfServiceURL</key>
-	<string>https://example.com/terms</string>
+	<key>CFBundleDevelopmentRegion</key>
+	<string>en</string>
+	<key>CFBundleLocalizations</key>
+	<array>
+		<string>en</string>
+	</array>
+	<key>NSCameraUsageDescription</key>
+	<string>Tidora uses the camera to photograph your catch, join Dockside video calls, and, on supported devices, estimate species and length with on-device Vision and AR depth.</string>
+	<key>NSLocationWhenInUseUsageDescription</key>
+	<string>Tidora uses your location only when you choose a map spot or explicitly tap Use Current Location for weather. Trip weather uses the fishing location confirmed before the trip.</string>
+	<key>NSMicrophoneUsageDescription</key>
+	<string>Tidora uses the microphone for Dockside voice and video calls with friends.</string>
+	<key>NSPhotoLibraryUsageDescription</key>
+	<string>Tidora uses your photo library so you can attach catch photos to the trip log.</string>
 	<key>PrivacyPolicyURL</key>
 	<string>https://example.com/privacy</string>
 	<key>SupportURL</key>
 	<string>https://example.com/support</string>
+	<key>TermsOfServiceURL</key>
+	<string>https://example.com/terms</string>
 	<key>UniMiniApps</key>
 	<dict>
-		<key>knowledgePlaza</key>
-		<dict>
-			<key>DisplayName</key>
-			<string>Knowledge Plaza</string>
-			<key>AppID</key>
-			<string></string>
-			<key>WgtResourceName</key>
-			<string></string>
-			<key>ResourceVersion</key>
-			<string>1</string>
-		</dict>
 		<key>customerService</key>
 		<dict>
-			<key>DisplayName</key>
-			<string>Customer Service</string>
 			<key>AppID</key>
 			<string></string>
-			<key>WgtResourceName</key>
-			<string></string>
+			<key>DisplayName</key>
+			<string>Customer Service</string>
 			<key>ResourceVersion</key>
 			<string>1</string>
+			<key>WgtResourceName</key>
+			<string></string>
+		</dict>
+		<key>knowledgePlaza</key>
+		<dict>
+			<key>AppID</key>
+			<string>__UNI__F8E01B8</string>
+			<key>DisplayName</key>
+			<string>Dockside</string>
+			<key>ResourceVersion</key>
+			<string>4</string>
+			<key>WgtResourceName</key>
+			<string>__UNI__F8E01B8</string>
 		</dict>
 	</dict>
 	<key>WeatherTimeMatchWindowMinutes</key>
 	<integer>60</integer>
-	<key>NSLocationWhenInUseUsageDescription</key>
-	<string>Tidora uses your location only when you choose a map spot or explicitly tap Use Current Location for weather. Trip weather uses the fishing location confirmed before the trip.</string>
-	<key>NSCameraUsageDescription</key>
-	<string>Tidora uses the camera to photograph your catch and, on supported devices, estimate species and length with on-device Vision and AR depth.</string>
-	<key>NSPhotoLibraryUsageDescription</key>
-	<string>Tidora uses your photo library so you can attach catch photos to the trip log.</string>
 </dict>
 </plist>

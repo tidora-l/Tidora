@@ -4,6 +4,7 @@ import UIKit
 struct AuthView: View {
     @Bindable var viewModel: AuthViewModel
     @FocusState private var focusedField: Field?
+    @State private var showCustomerService = false
 
     private enum Field {
         case email, password, confirmPassword
@@ -24,8 +25,43 @@ struct AuthView: View {
                 .padding(.bottom, 28)
             }
         }
+        .overlay(alignment: .topTrailing) {
+            customerServiceButton
+        }
         .animation(modeAnimation, value: viewModel.isRegisterMode)
         .dismissKeyboardOnOutsideTap()
+        .sheet(isPresented: $showCustomerService) {
+            CustomerServiceChatView()
+                .presentationDetents([.large])
+                .presentationDragIndicator(.visible)
+                .presentationCornerRadius(28)
+        }
+    }
+
+    private var customerServiceButton: some View {
+        Button {
+            focusedField = nil
+            showCustomerService = true
+        } label: {
+            Image("cs_customer_service")
+                .renderingMode(.template)
+                .resizable()
+                .scaledToFit()
+                .frame(width: 20, height: 20)
+                .foregroundStyle(WorkbenchTheme.deepSea)
+                .frame(width: 42, height: 42)
+                .background(WorkbenchTheme.surface.opacity(0.92))
+                .clipShape(Circle())
+                .overlay(
+                    Circle()
+                        .stroke(WorkbenchTheme.hairline, lineWidth: 1)
+                )
+                .shadow(color: .black.opacity(0.08), radius: 10, y: 4)
+        }
+        .buttonStyle(.plain)
+        .padding(.trailing, 18)
+        .padding(.top, 12)
+        .accessibilityLabel("Customer service")
     }
 
     private var modeAnimation: Animation {

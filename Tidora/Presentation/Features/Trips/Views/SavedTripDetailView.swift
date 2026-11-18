@@ -3,9 +3,11 @@ import SwiftUI
 struct SavedTripDetailView: View {
     let trip: TripSession
     var weatherSnapshot: WeatherSnapshotPayload?
+    var onDelete: (() -> Void)? = nil
     @Environment(\.dismiss) private var dismiss
     @State private var metricDetailKind: ReviewMetricDetailKind?
     @State private var showMoreWeatherDetails = false
+    @State private var showDeleteConfirm = false
 
     private var recap: TripRecap {
         TripTimelineCalculator.makeRecap(trip: trip)
@@ -34,6 +36,9 @@ struct SavedTripDetailView: View {
                         weatherBoard
                         notesCard
                         timelineCard
+                        if onDelete != nil {
+                            deleteRecordSection
+                        }
                     }
                     .padding(.horizontal, 20)
                     .padding(.top, 8)
@@ -60,7 +65,49 @@ struct SavedTripDetailView: View {
                 }
             }
             .navigationBarTitleDisplayMode(.inline)
+            .confirmationDialog(
+                "Delete this trip record?",
+                isPresented: $showDeleteConfirm,
+                titleVisibility: .visible
+            ) {
+                Button("Delete Record", role: .destructive) {
+                    onDelete?()
+                    dismiss()
+                }
+                Button("Cancel", role: .cancel) {}
+            } message: {
+                Text("This removes the trip from this iPhone and from your Tidora cloud account if signed in. This cannot be undone.")
+            }
         }
+    }
+
+    private var deleteRecordSection: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Button {
+                showDeleteConfirm = true
+            } label: {
+                HStack(spacing: 10) {
+                    Image(systemName: "trash.fill")
+                        .font(.system(size: 14, weight: .semibold))
+                    Text("Delete Record")
+                        .font(.system(size: 16, weight: .semibold))
+                    Spacer(minLength: 0)
+                }
+                .foregroundStyle(Color.red.opacity(0.92))
+                .padding(.horizontal, 16)
+                .padding(.vertical, 16)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .background(Color.red.opacity(0.08))
+                .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
+            }
+            .buttonStyle(.plain)
+
+            Text("Permanently remove this trip and its catch photos from your journal.")
+                .font(.system(size: 12, weight: .medium))
+                .foregroundStyle(WorkbenchTheme.secondary)
+                .padding(.horizontal, 4)
+        }
+        .padding(.top, 8)
     }
 
     private var header: some View {

@@ -17,7 +17,6 @@ struct ChallengeDetailView: View {
     @State private var confirmKick = false
     @State private var confirmBlock = false
     @State private var confirmReport = false
-    @State private var reportReason = "Harassment"
 
     private var challenge: FishingChallenge? {
         viewModel.challenges.first { $0.id == challengeID }
@@ -140,7 +139,6 @@ struct ChallengeDetailView: View {
         .confirmationDialog("Report reason", isPresented: $confirmReport, titleVisibility: .visible) {
             ForEach(["Harassment", "Cheating", "Spam", "Other"], id: \.self) { reason in
                 Button(reason, role: .destructive) {
-                    reportReason = reason
                     guard let target = participantSheetTarget else { return }
                     Task {
                         await viewModel.reportUser(userID: target.id, reason: reason)
@@ -151,6 +149,17 @@ struct ChallengeDetailView: View {
             Button("Cancel", role: .cancel) {}
         } message: {
             Text("Reports are reviewed by Tidora. False reports may affect your account.")
+        }
+        .alert(
+            "Report received",
+            isPresented: Binding(
+                get: { viewModel.reportAcceptedMessage != nil },
+                set: { if !$0 { viewModel.reportAcceptedMessage = nil } }
+            )
+        ) {
+            Button("OK", role: .cancel) { viewModel.reportAcceptedMessage = nil }
+        } message: {
+            Text(viewModel.reportAcceptedMessage ?? "")
         }
     }
 
@@ -317,6 +326,7 @@ struct ChallengeDetailView: View {
     }
 
     private func matchupArena(
+        challenge: FishingChallenge,
         host: ChallengeParticipant?,
         challenger: ChallengeParticipant?,
         showOpponent: Bool,
@@ -335,6 +345,7 @@ struct ChallengeDetailView: View {
         }()
         let leftRole = leftParticipant?.role == .challenger ? "Challenger" : "Host"
         let rightRole = rightParticipant?.role == .host ? "Host" : "Challenger"
+        let manageEnabled = canManageOpponent(in: challenge)
 
         return VStack(spacing: 14) {
             HStack(spacing: 0) {
@@ -342,7 +353,8 @@ struct ChallengeDetailView: View {
                     participant: leftParticipant,
                     isCurrentUser: leftParticipant?.id == viewModel.currentUserID,
                     role: leftRole,
-                    side: .leading
+                    side: .leading,
+                    allowsActions: false
                 )
                 .frame(maxWidth: .infinity)
 
@@ -354,7 +366,8 @@ struct ChallengeDetailView: View {
                             participant: rightParticipant,
                             isCurrentUser: rightParticipant.id == viewModel.currentUserID,
                             role: rightRole,
-                            side: .trailing
+                            side: .trailing,
+                            allowsActions: manageEnabled && rightParticipant.id != viewModel.currentUserID
                         )
                     } else {
                         openSeatColumn
@@ -369,6 +382,10 @@ struct ChallengeDetailView: View {
                     .font(.system(size: 13, weight: .medium))
                     .foregroundStyle(.white.opacity(0.62))
                     .opacity(pulse ? 1 : 0.55)
+            } else if manageEnabled {
+                Text("Tap opponent avatar for kick, block, or report")
+                    .font(.system(size: 12, weight: .medium))
+                    .foregroundStyle(.white.opacity(0.55))
             }
         }
         .padding(.top, 4)
@@ -430,21 +447,30 @@ struct ChallengeDetailView: View {
         participant: ChallengeParticipant?,
         isCurrentUser: Bool,
         role: String,
-        side: AvatarSide
+        side: AvatarSide,
+        allowsActions: Bool
     ) -> some View {
         let name = participant?.displayName ?? role
         return VStack(spacing: 10) {
-            ZStack {
-                Circle()
-                    .stroke(WorkbenchTheme.mint.opacity(0.35), lineWidth: 2)
-                    .frame(width: 86, height: 86)
-                    .scaleEffect(pulse && isCurrentUser ? 1.06 : 1.0)
+            Button {
+                guard allowsActions, let participant else { return }
+                participantSheetTarget = participant
+            } label: {
+                ZStack {
+                    Circle()
+                        .stroke(WorkbenchTheme.mint.opacity(allowsActions ? 0.55 : 0.35), lineWidth: 2)
+                        .frame(width: 86, height: 86)
+                        .scaleEffect(pulse && isCurrentUser ? 1.06 : 1.0)
 
-                avatarView(
-                    name: name,
-                    image: isCurrentUser ? viewModel.localAvatarImage : nil
-                )
+                    avatarView(
+                        name: name,
+                        image: isCurrentUser ? viewModel.localAvatarImage : nil
+                    )
+                }
             }
+            .buttonStyle(.plain)
+            .disabled(!allowsActions)
+            .accessibilityLabel(allowsActions ? "Opponent actions" : name)
 
             Text(name)
                 .font(.system(size: 14, weight: .semibold))

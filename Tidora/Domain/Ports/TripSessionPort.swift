@@ -6,4 +6,5 @@ protocol TripSessionPort {
     func loadCompletedTrips() throws -> [TripSession]
     func replaceAllCompletedTrips(_ trips: [TripSession]) throws
     func upsertCompletedTrip(_ trip: TripSession) throws
+    func deleteCompletedTrip(id: String) throws
 }

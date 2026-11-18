@@ -2,13 +2,25 @@
 
 Place ordinary uni-app WGT files here (`Apps/<WgtResourceName>.wgt`).
 
-1. Create / open the Knowledge Plaza project as a normal uni-app app in HBuilderX **5.24.2026081301** (match UniMP SDK 5.24).
-2. Right click project → Issue → Native App-Local Pack → Generate wgt package.
-3. Copy the generated `__UNI__XXXX.wgt` into `Apps/`.
-4. Set `Info.plist` → `UniMiniApps` → `knowledgePlaza`:
-   - `AppID` = `__UNI__XXXX`
-   - `WgtResourceName` = `__UNI__XXXX` (no `.wgt` suffix)
-   - `ResourceVersion` = bump when replacing the WGT
+## Dockside (knowledgePlaza) — pack / re-pack
+
+AppID in uni-app `manifest.json`: `__UNI__F8E01B8`
+
+1. Open `4 Tidora-Uni-app/fishing-knowledge` in **HBuilderX 5.24.2026081301** only
+   (installed as `/Applications/HBuilderX-5.24.app` — matches UniMP iOS SDK 5.24).
+   Do **not** pack with HBuilderX 5.34; it triggers the version-mismatch dialog.
+2. Menu: **发行 → App-制作应用 wgt 包**
+3. From the Tidora repo root run:
+   ```bash
+   bash "4 Tidora-Uni-app/pack-dockside-wgt.sh"
+   ```
+   Or pass the wgt path explicitly:
+   ```bash
+   bash "4 Tidora-Uni-app/pack-dockside-wgt.sh" "/absolute/path/to/__UNI__F8E01B8.wgt"
+   ```
+4. Rebuild Tidora in Xcode (`Tidora.xcworkspace`) and open Dockside from the APP.
+
+Each successful script run copies the wgt into `Apps/` and bumps `Info.plist` → `UniMiniApps.knowledgePlaza.ResourceVersion` so the host reinstalls the new package.
 
 Customer Service uses the `customerService` slot the same way.
 

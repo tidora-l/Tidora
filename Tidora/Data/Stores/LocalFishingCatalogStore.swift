@@ -8,11 +8,11 @@ final class LocalFishingCatalogStore: FishingCatalogPort {
     private let lastMethodKey = "tidora.last_method"
 
     init(
-        jsonStore: LocalJSONFileStore = LocalJSONFileStore(),
-        preferences: PreferencesStore = UserDefaultsPreferencesStore()
+        jsonStore: LocalJSONFileStore? = nil,
+        preferences: PreferencesStore? = nil
     ) {
-        self.jsonStore = jsonStore
-        self.preferences = preferences
+        self.jsonStore = jsonStore ?? LocalJSONFileStore()
+        self.preferences = preferences ?? UserDefaultsPreferencesStore()
         seedIfNeeded()
     }
 

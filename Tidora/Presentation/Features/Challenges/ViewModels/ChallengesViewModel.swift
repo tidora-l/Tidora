@@ -41,6 +41,8 @@ final class ChallengesViewModel {
     private(set) var localAvatarImage: UIImage?
     var errorMessage: String?
     var toastMessage: String?
+    /// Long-form notice after a confirmed report (not a short toast).
+    var reportAcceptedMessage: String?
 
     var createDraft = ChallengeCreateDraft()
     var joinCodeDraft: String = ""
@@ -428,7 +430,7 @@ final class ChallengesViewModel {
         defer { isBusy = false }
         do {
             try await socialRemote.report(userID: userID, reason: reason, details: nil)
-            toastMessage = "Report submitted"
+            reportAcceptedMessage = ReportFeedback.acceptedMessage
         } catch {
             errorMessage = error.localizedDescription
         }

@@ -9,7 +9,7 @@ enum UniMiniAppSlot: String, CaseIterable, Identifiable {
 
     var displayName: String {
         switch self {
-        case .knowledgePlaza: return "Knowledge Plaza"
+        case .knowledgePlaza: return "Dockside"
         case .customerService: return "Customer Service"
         }
     }
@@ -53,6 +53,7 @@ enum UniMiniAppConfig {
 
     private static let rootKey = "UniMiniApps"
     private static let installedVersionDefaultsPrefix = "UniMiniApp.installedResourceVersion."
+    private static let installedFingerprintDefaultsPrefix = "UniMiniApp.installedResourceFingerprint."
 
     static func descriptor(for slot: UniMiniAppSlot) -> UniMiniAppDescriptor {
         let dict = (Bundle.main.object(forInfoDictionaryKey: rootKey) as? [String: Any])?[slot.rawValue] as? [String: Any]
@@ -75,6 +76,14 @@ enum UniMiniAppConfig {
 
     static func setStoredInstalledVersion(_ version: String, for appID: String) {
         UserDefaults.standard.set(version, forKey: installedVersionDefaultsPrefix + appID)
+    }
+
+    static func storedInstalledFingerprint(for appID: String) -> String? {
+        UserDefaults.standard.string(forKey: installedFingerprintDefaultsPrefix + appID)
+    }
+
+    static func setStoredInstalledFingerprint(_ fingerprint: String, for appID: String) {
+        UserDefaults.standard.set(fingerprint, forKey: installedFingerprintDefaultsPrefix + appID)
     }
 
     private static func string(_ value: Any?, fallback: String = "") -> String {

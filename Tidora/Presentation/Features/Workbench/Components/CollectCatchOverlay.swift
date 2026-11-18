@@ -559,7 +559,9 @@ struct CollectCatchOverlay: View {
     }
 
     private func applyCapturedImage(_ image: UIImage, measuredLengthCm: Double?) {
-        let compressed = compressJPEG(image) ?? image.jpegData(compressionQuality: 0.82)
+        let compressed =
+            ImageCompressor.jpegData(from: image, options: .catchPhoto)
+            ?? image.jpegData(compressionQuality: 0.82)
         previewImage = image
         viewModel.setCatchPhotoData(compressed)
         photoItem = nil
@@ -579,7 +581,7 @@ struct CollectCatchOverlay: View {
         guard let item else { return }
         do {
             if let data = try await item.loadTransferable(type: Data.self) {
-                let compressed = compressJPEG(data) ?? data
+                let compressed = ImageCompressor.jpegData(from: data, options: .catchPhoto)
                 let image = UIImage(data: compressed)
                 previewImage = image
                 viewModel.setCatchPhotoData(compressed)
@@ -590,22 +592,5 @@ struct CollectCatchOverlay: View {
         } catch {
             viewModel.errorMessage = "Could not load the selected photo."
         }
-    }
-
-    private func compressJPEG(_ data: Data) -> Data? {
-        guard let image = UIImage(data: data) else { return data }
-        return compressJPEG(image)
-    }
-
-    private func compressJPEG(_ image: UIImage) -> Data? {
-        let maxDimension: CGFloat = 1600
-        let size = image.size
-        let scale = min(1, maxDimension / max(size.width, size.height, 1))
-        let target = CGSize(width: size.width * scale, height: size.height * scale)
-        let renderer = UIGraphicsImageRenderer(size: target)
-        let rendered = renderer.image { _ in
-            image.draw(in: CGRect(origin: .zero, size: target))
-        }
-        return rendered.jpegData(compressionQuality: 0.82)
     }
 }

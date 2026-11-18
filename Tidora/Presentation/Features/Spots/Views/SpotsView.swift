@@ -31,7 +31,13 @@ struct SpotsView: View {
         .sheet(item: $recapTrip) { trip in
             SavedTripDetailView(
                 trip: trip,
-                weatherSnapshot: viewModel.weatherSnapshot(for: trip.id)
+                weatherSnapshot: viewModel.weatherSnapshot(for: trip.id),
+                onDelete: {
+                    Task {
+                        await viewModel.deleteTripRecord(id: trip.id)
+                        recapTrip = nil
+                    }
+                }
             )
         }
     }

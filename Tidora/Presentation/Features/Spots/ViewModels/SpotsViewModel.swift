@@ -39,6 +39,7 @@ final class SpotsViewModel {
 
     private let tripStore: TripSessionPort
     private let weatherSnapshotStore: WeatherSnapshotPort
+    private let cloudSync: CloudSyncCoordinator?
     private let locationManager = CLLocationManager()
     /// Avoid re-fitting markers after the angler (or Map) already owns the camera.
     private var didPerformInitialCameraFit = false
@@ -46,10 +47,12 @@ final class SpotsViewModel {
     init(
         catalog: FishingCatalogPort,
         tripStore: TripSessionPort,
-        weatherSnapshotStore: WeatherSnapshotPort
+        weatherSnapshotStore: WeatherSnapshotPort,
+        cloudSync: CloudSyncCoordinator? = nil
     ) {
         self.tripStore = tripStore
         self.weatherSnapshotStore = weatherSnapshotStore
+        self.cloudSync = cloudSync
         _ = catalog
     }
 
@@ -122,6 +125,23 @@ final class SpotsViewModel {
 
     func clearSelection() {
         selectedTripID = nil
+    }
+
+    func deleteTripRecord(id: String) async {
+        do {
+            if let cloudSync {
+                try await cloudSync.deleteTrip(id: id)
+            } else {
+                try tripStore.deleteCompletedTrip(id: id)
+                try? weatherSnapshotStore.deleteSnapshots(tripID: id)
+            }
+            if selectedTripID == id {
+                selectedTripID = nil
+            }
+            refresh()
+        } catch {
+            errorMessage = error.localizedDescription
+        }
     }
 
     func recenterOnUser() {

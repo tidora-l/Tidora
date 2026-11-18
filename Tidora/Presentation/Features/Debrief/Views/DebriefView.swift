@@ -79,13 +79,19 @@ struct DebriefView: View {
                 InsightsChoiceDetailView(
                     choice: choice,
                     trips: viewModel.contributingTrips(for: choice),
-                    weatherSnapshot: viewModel.weatherSnapshot(for:)
+                    weatherSnapshot: viewModel.weatherSnapshot(for:),
+                    onDeleteTrip: { tripID in
+                        Task { await viewModel.deleteTripRecord(id: tripID) }
+                    }
                 )
             }
             .sheet(item: $viewModel.openedTrip) { trip in
                 SavedTripDetailView(
                     trip: trip,
-                    weatherSnapshot: viewModel.weatherSnapshot(for: trip.id)
+                    weatherSnapshot: viewModel.weatherSnapshot(for: trip.id),
+                    onDelete: {
+                        Task { await viewModel.deleteTripRecord(id: trip.id) }
+                    }
                 )
             }
         }

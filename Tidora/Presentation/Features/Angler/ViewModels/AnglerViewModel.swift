@@ -15,6 +15,9 @@ final class AnglerViewModel {
     private(set) var isSyncing = false
     private(set) var isLoggingOut = false
     private(set) var isDeletingAccount = false
+    private(set) var isChangingPassword = false
+    private(set) var isLoadingBlockedUsers = false
+    private(set) var blockedUsers: [BlockedUserItem] = []
     private(set) var atlasSpeciesStats: [InsightsSpeciesStat] = []
     private(set) var termsURL: URL
     private(set) var privacyURL: URL
@@ -31,6 +34,7 @@ final class AnglerViewModel {
     private let cloudSync: CloudSyncCoordinator
     private let tripStore: TripSessionPort
     private let weatherSnapshotStore: WeatherSnapshotPort
+    private let socialRemote: SocialRemote?
 
     var onLogout: (() -> Void)?
     var onSyncCompleted: (() -> Void)?
@@ -47,6 +51,7 @@ final class AnglerViewModel {
         cloudSync: CloudSyncCoordinator,
         tripStore: TripSessionPort,
         weatherSnapshotStore: WeatherSnapshotPort,
+        socialRemote: SocialRemote? = nil,
         termsURL: URL = AppEnvironment.termsOfServiceURL,
         privacyURL: URL = AppEnvironment.privacyPolicyURL,
         supportURL: URL = AppEnvironment.supportURL
@@ -57,6 +62,7 @@ final class AnglerViewModel {
         self.cloudSync = cloudSync
         self.tripStore = tripStore
         self.weatherSnapshotStore = weatherSnapshotStore
+        self.socialRemote = socialRemote
         self.termsURL = termsURL
         self.privacyURL = privacyURL
         self.supportURL = supportURL
@@ -80,6 +86,10 @@ final class AnglerViewModel {
 
     func onAppear() {
         refresh()
+        Task {
+            await loadBlockedUsers()
+            await hydrateCoverFromServerIfNeeded()
+        }
     }
 
     func refresh() {
@@ -141,11 +151,13 @@ final class AnglerViewModel {
     func setHomeBackground(_ jpegData: Data) {
         try? jpegData.write(to: homeBackgroundFileURL(), options: .atomic)
         refreshHomeBackground()
+        Task { await uploadHomeBackgroundToServer(jpegData) }
     }
 
     func clearHomeBackground() {
         try? FileManager.default.removeItem(at: homeBackgroundFileURL())
         refreshHomeBackground()
+        Task { await clearHomeBackgroundOnServer() }
     }
 
     func weatherSnapshot(for tripID: String) -> WeatherSnapshotPayload? {
@@ -166,6 +178,25 @@ final class AnglerViewModel {
                 statusMessage = error.localizedDescription
             }
             isSyncing = false
+        }
+    }
+
+    /// Returns `nil` on success, otherwise an error message for the sheet.
+    func changePassword(currentPassword: String, newPassword: String) async -> String? {
+        guard !isChangingPassword else { return "Password update already in progress." }
+        isChangingPassword = true
+        statusMessage = nil
+        defer { isChangingPassword = false }
+        do {
+            try await authRemote.changePassword(
+                currentPassword: currentPassword,
+                newPassword: newPassword
+            )
+            statusMessage = "Password updated."
+            return nil
+        } catch {
+            AppLogger.error("Change password failed: \(error.localizedDescription)")
+            return error.localizedDescription
         }
     }
 
@@ -214,6 +245,62 @@ final class AnglerViewModel {
         statusMessage = "Local trip records cleared on this iPhone."
     }
 
+    func loadBlockedUsers() async {
+        guard isSignedIn else {
+            blockedUsers = []
+            return
+        }
+        guard let socialRemote else {
+            statusMessage = "Blocked list is unavailable."
+            return
+        }
+        guard !isLoadingBlockedUsers else { return }
+        isLoadingBlockedUsers = true
+        defer { isLoadingBlockedUsers = false }
+        do {
+            blockedUsers = try await socialRemote.listBlocks()
+                .sorted {
+                    ($0.user.displayName.localizedCaseInsensitiveCompare($1.user.displayName))
+                        == .orderedAscending
+                }
+        } catch {
+            statusMessage = error.localizedDescription
+            AppLogger.error("Load blocked users failed: \(error.localizedDescription)")
+        }
+    }
+
+    func unblockUser(userID: String) async {
+        guard let socialRemote else {
+            statusMessage = "Blocked list is unavailable."
+            return
+        }
+        do {
+            blockedUsers = try await socialRemote.unblock(userID: userID)
+                .sorted {
+                    ($0.user.displayName.localizedCaseInsensitiveCompare($1.user.displayName))
+                        == .orderedAscending
+                }
+            statusMessage = "User unblocked."
+        } catch {
+            statusMessage = error.localizedDescription
+            AppLogger.error("Unblock user failed: \(error.localizedDescription)")
+        }
+    }
+
+    func deleteTripRecord(id: String) async {
+        do {
+            try await cloudSync.deleteTrip(id: id)
+            if openedTrip?.id == id {
+                openedTrip = nil
+            }
+            refreshAtlas()
+            statusMessage = "Trip record deleted."
+        } catch {
+            statusMessage = error.localizedDescription
+            AppLogger.error("Delete trip failed: \(error.localizedDescription)")
+        }
+    }
+
     func openWorkbench() {
         onOpenWorkbench?()
     }
@@ -248,6 +335,56 @@ final class AnglerViewModel {
 
     private func refreshHomeBackground() {
         homeBackgroundImage = loadImage(at: homeBackgroundFileURL())
+    }
+
+    private func uploadHomeBackgroundToServer(_ jpegData: Data) async {
+        guard isSignedIn else { return }
+        do {
+            let objectPath = try await SupabaseStorageClient.shared.uploadJPEG(
+                jpegData,
+                folder: .images,
+                fileName: "cover_\(UUID().uuidString).jpg"
+            )
+            let publicURL = SupabaseStorageClient.shared.publicURL(for: objectPath)?.absoluteString
+            _ = try await authRemote.updateCover(objectPath: objectPath, publicURL: publicURL)
+        } catch {
+            statusMessage = error.localizedDescription
+        }
+    }
+
+    private func clearHomeBackgroundOnServer() async {
+        guard isSignedIn else { return }
+        do {
+            _ = try await authRemote.updateCover(objectPath: nil, publicURL: nil)
+        } catch {
+            statusMessage = error.localizedDescription
+        }
+    }
+
+    /// When this device has no local cover cache, pull the account cover from the server.
+    private func hydrateCoverFromServerIfNeeded() async {
+        guard isSignedIn else { return }
+        if FileManager.default.fileExists(atPath: homeBackgroundFileURL().path) {
+            return
+        }
+        do {
+            let user = try await authRemote.me()
+            guard
+                let urlString = user.coverPublicURL,
+                let url = URL(string: urlString)
+            else {
+                return
+            }
+            // Prefer Kingfisher disk/memory cache keyed by the Supabase public URL.
+            let image = try await KingfisherImageCacheBootstrap.retrieveImage(from: url)
+            guard let jpeg = ImageCompressor.jpegData(from: image, options: .cover) else {
+                return
+            }
+            try? jpeg.write(to: homeBackgroundFileURL(), options: .atomic)
+            refreshHomeBackground()
+        } catch {
+            // Soft failure — cover is optional chrome.
+        }
     }
 
     private func loadImage(at url: URL) -> UIImage? {

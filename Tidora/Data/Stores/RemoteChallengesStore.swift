@@ -7,10 +7,11 @@ final class RemoteChallengesStore: ChallengesPort {
     private let localCache: LocalChallengesStore
     private var memory: [String: FishingChallenge] = [:]
 
-    init(remote: ChallengesRemote, localCache: LocalChallengesStore = LocalChallengesStore()) {
+    init(remote: ChallengesRemote, localCache: LocalChallengesStore? = nil) {
         self.remote = remote
-        self.localCache = localCache
-        if let cached = try? localCache.loadChallenges() {
+        let cache = localCache ?? LocalChallengesStore()
+        self.localCache = cache
+        if let cached = try? cache.loadChallenges() {
             for item in cached {
                 memory[item.id] = item
             }

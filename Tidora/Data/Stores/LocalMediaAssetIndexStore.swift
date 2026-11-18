@@ -5,8 +5,9 @@ final class LocalMediaAssetIndexStore {
     private let jsonStore: LocalJSONFileStore
     private let fileName = "media_assets_index.json"
 
-    init(jsonStore: LocalJSONFileStore = LocalJSONFileStore()) {
-        self.jsonStore = jsonStore
+    init(jsonStore: LocalJSONFileStore? = nil) {
+        // Default args are nonisolated; construct MainActor store in the body.
+        self.jsonStore = jsonStore ?? LocalJSONFileStore()
     }
 
     func loadAll() throws -> [MediaAsset] {

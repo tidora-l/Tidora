@@ -99,11 +99,13 @@ final class AppComposition {
         self.spotsViewModel = SpotsViewModel(
             catalog: catalog,
             tripStore: tripStore,
-            weatherSnapshotStore: weatherSnapshotStore
+            weatherSnapshotStore: weatherSnapshotStore,
+            cloudSync: cloudSync
         )
         self.debriefViewModel = DebriefViewModel(
             tripStore: tripStore,
-            weatherSnapshotStore: weatherSnapshotStore
+            weatherSnapshotStore: weatherSnapshotStore,
+            cloudSync: cloudSync
         )
         self.anglerViewModel = AnglerViewModel(
             preferences: preferences,
@@ -111,7 +113,8 @@ final class AppComposition {
             authRemote: authRemote,
             cloudSync: cloudSync,
             tripStore: tripStore,
-            weatherSnapshotStore: weatherSnapshotStore
+            weatherSnapshotStore: weatherSnapshotStore,
+            socialRemote: SocialRemote(apiClient: apiClient)
         )
         self.anglerViewModel.onLogout = { [weak self] in
             self?.logout()

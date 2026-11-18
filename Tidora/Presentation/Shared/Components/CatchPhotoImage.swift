@@ -31,6 +31,9 @@ struct CatchPhotoImage: View {
                     .aspectRatio(contentMode: contentMode)
             } else if let url = remoteURL {
                 KFImage(url)
+                    .cacheMemoryOnly(false)
+                    .cacheOriginalImage()
+                    .fade(duration: 0.18)
                     .placeholder { Color(.secondarySystemFill) }
                     .resizable()
                     .aspectRatio(contentMode: contentMode)

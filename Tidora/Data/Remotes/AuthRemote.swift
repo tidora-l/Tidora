@@ -5,10 +5,22 @@ struct AuthCredentialsPayload: Encodable {
     var password: String
 }
 
+struct ChangePasswordPayload: Encodable {
+    var currentPassword: String
+    var newPassword: String
+}
+
 struct AuthUserDTO: Decodable, Equatable {
     var id: String
     var email: String
     var displayName: String
+    var coverObjectPath: String?
+    var coverPublicURL: String?
+}
+
+struct UpdateCoverPayload: Encodable {
+    var coverObjectPath: String?
+    var coverPublicURL: String?
 }
 
 struct AuthSessionDTO: Decodable {
@@ -61,6 +73,23 @@ final class AuthRemote {
     func deleteAccount() async throws {
         let endpoint = APIEndpoint(path: "/api/auth/account", method: .delete)
         _ = try await apiClient.send(endpoint, as: APIEnvelope<AuthActionDTO>.self)
+    }
+
+    func changePassword(currentPassword: String, newPassword: String) async throws {
+        let body = try encoder.encode(
+            ChangePasswordPayload(currentPassword: currentPassword, newPassword: newPassword)
+        )
+        let endpoint = APIEndpoint(path: "/api/auth/password", method: .post, body: body)
+        _ = try await apiClient.send(endpoint, as: APIEnvelope<AuthActionDTO>.self)
+    }
+
+    func updateCover(objectPath: String?, publicURL: String?) async throws -> AuthUserDTO {
+        let body = try encoder.encode(
+            UpdateCoverPayload(coverObjectPath: objectPath, coverPublicURL: publicURL)
+        )
+        let endpoint = APIEndpoint(path: "/api/auth/me/cover", method: .put, body: body)
+        let envelope = try await apiClient.send(endpoint, as: APIEnvelope<AuthMeDTO>.self)
+        return envelope.data.user
     }
 }
 
