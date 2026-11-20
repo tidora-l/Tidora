@@ -102,7 +102,7 @@ final class SpotsViewModel {
             }
             fitMapToMarkersIfNeeded()
         } catch {
-            errorMessage = error.localizedDescription
+            if !NetworkError.isCancellation(error) { errorMessage = error.localizedDescription }
         }
     }
 
@@ -140,7 +140,7 @@ final class SpotsViewModel {
             }
             refresh()
         } catch {
-            errorMessage = error.localizedDescription
+            if !NetworkError.isCancellation(error) { errorMessage = error.localizedDescription }
         }
     }
 

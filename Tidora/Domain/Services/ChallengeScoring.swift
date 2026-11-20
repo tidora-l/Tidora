@@ -36,7 +36,8 @@ enum ChallengeScoring {
         participant: ChallengeParticipant,
         trip: TripSession?,
         challenge: FishingChallenge,
-        confirmEmpty: Bool
+        confirmEmpty: Bool,
+        weatherSummary: String? = nil
     ) -> ChallengeParticipant {
         var next = participant
         next.submittedAt = Date()
@@ -48,6 +49,9 @@ enum ChallengeScoring {
             next.longestCatchCm = nil
             next.effectiveFishingSeconds = nil
             next.catchesPerHour = nil
+            next.methodSummary = nil
+            next.baitSummary = nil
+            next.weatherSummary = nil
             return next
         }
 
@@ -62,7 +66,56 @@ enum ChallengeScoring {
             next.catchesPerHour = nil
         }
         next.submissionState = count == 0 ? .submittedEmpty : .submitted
+        let context = tripContext(trip: trip, weatherSummary: weatherSummary)
+        next.methodSummary = context.methodSummary
+        next.baitSummary = context.baitSummary
+        next.weatherSummary = context.weatherSummary
         return next
+    }
+
+    static func tripContext(
+        trip: TripSession,
+        weatherSummary: String? = nil
+    ) -> (methodSummary: String?, baitSummary: String?, weatherSummary: String?) {
+        var methods: [String] = []
+        var seenMethods = Set<String>()
+        let pushMethod: (String?) -> Void = { raw in
+            guard let name = raw?.trimmingCharacters(in: .whitespacesAndNewlines), !name.isEmpty else { return }
+            let key = name.lowercased()
+            guard !seenMethods.contains(key) else { return }
+            seenMethods.insert(key)
+            methods.append(name)
+        }
+        pushMethod(trip.methodName)
+        for entry in trip.catches {
+            pushMethod(entry.methodName)
+        }
+
+        var baits: [String] = []
+        var seenBaits = Set<String>()
+        let pushBait: (String?) -> Void = { raw in
+            guard let name = raw?.trimmingCharacters(in: .whitespacesAndNewlines), !name.isEmpty else { return }
+            let key = name.lowercased()
+            guard key != "not recorded", !seenBaits.contains(key) else { return }
+            seenBaits.insert(key)
+            baits.append(name)
+        }
+        for segment in trip.segments {
+            guard !segment.lure.isUnrecorded else { continue }
+            pushBait(segment.lure.name)
+        }
+        for entry in trip.catches {
+            pushBait(entry.baitName)
+        }
+
+        let weather = weatherSummary?.trimmingCharacters(in: .whitespacesAndNewlines).nilIfEmpty
+            ?? trip.weatherNote?.trimmingCharacters(in: .whitespacesAndNewlines).nilIfEmpty
+
+        return (
+            methods.isEmpty ? nil : methods.joined(separator: ", "),
+            baits.isEmpty ? nil : baits.joined(separator: ", "),
+            weather
+        )
     }
 
     static func decideResult(challenge: FishingChallenge) -> ChallengeResultSnapshot? {
@@ -88,5 +141,12 @@ enum ChallengeScoring {
             hostRecordedCatches: hostCount,
             challengerRecordedCatches: challengerCount
         )
+    }
+}
+
+private extension String {
+    var nilIfEmpty: String? {
+        let trimmed = trimmingCharacters(in: .whitespacesAndNewlines)
+        return trimmed.isEmpty ? nil : trimmed
     }
 }

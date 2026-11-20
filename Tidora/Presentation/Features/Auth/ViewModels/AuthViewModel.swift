@@ -116,7 +116,7 @@ final class AuthViewModel {
             } catch {
                 isBusy = false
                 isSyncing = false
-                errorMessage = error.localizedDescription
+                if !NetworkError.isCancellation(error) { errorMessage = error.localizedDescription }
             }
         }
     }

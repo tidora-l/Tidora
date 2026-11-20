@@ -187,21 +187,38 @@ final class AppComposition {
             return
         }
         challengesViewModel.bindWorkbenchChallengeIfNeeded(challengeID)
-        workbenchViewModel.prepareChallengeFishing(
-            ChallengeWorkbenchBanner(
-                challengeID: challenge.id,
-                name: challenge.name,
-                endsAt: challenge.endsAt,
-                winRuleTitle: challenge.winRule.shortTitle,
-                requiresCatchPhoto: challenge.requiresCatchPhoto
-            )
+        workbenchViewModel.prepareChallengeFishing(makeChallengeBanner(from: challenge))
+    }
+
+    private func makeChallengeBanner(from challenge: FishingChallenge) -> ChallengeWorkbenchBanner {
+        ChallengeWorkbenchBanner(
+            challengeID: challenge.id,
+            name: challenge.name,
+            endsAt: challenge.endsAt,
+            winRuleTitle: challenge.winRule.shortTitle,
+            requiresCatchPhoto: challenge.requiresCatchPhoto,
+            requiredMethodName: challenge.requiredMethodName,
+            requiredBaitCategoryID: challenge.requiredBaitCategoryID
         )
+    }
+
+    /// Keep Workbench lock rules in sync after challenge list refresh / restore.
+    func syncWorkbenchChallengeGearRules() {
+        let challengeID = workbenchViewModel.challengeBanner?.challengeID
+            ?? workbenchViewModel.trip?.challengeID
+        guard let challengeID,
+              let challenge = challengesStore.cachedChallenge(id: challengeID)
+                ?? challengesViewModel.challenges.first(where: { $0.id == challengeID }) else {
+            return
+        }
+        workbenchViewModel.bindChallengeBanner(makeChallengeBanner(from: challenge))
     }
 
     private func refreshAuthenticatedTabs() {
         Task {
             await refreshPublicConfig()
             await challengesViewModel.refresh()
+            syncWorkbenchChallengeGearRules()
         }
         workbenchViewModel.reloadCatalog()
         workbenchViewModel.reloadChatHistory()
@@ -237,6 +254,9 @@ final class AppComposition {
         spotsViewModel.refresh()
         debriefViewModel.refresh()
         anglerViewModel.refresh()
-        Task { await challengesViewModel.refresh() }
+        Task {
+            await challengesViewModel.refresh()
+            syncWorkbenchChallengeGearRules()
+        }
     }
 }

@@ -49,6 +49,9 @@ final class UniMiniAppManager: NSObject, DCUniMPSDKEngineDelegate {
         #endif
         DCUniMPSDKEngine.initSDKEnvironment(launchOptions: options as! [AnyHashable: Any])
         DCUniMPSDKEngine.setDelegate(self)
+        UniNativePluginRegistry.registerAll()
+        CrashCollector.installHandlers()
+        AppLifecycleListener.shared.startListening()
         ensureCapsuleChromeVisible()
         isSDKInitialized = true
         AppLogger.info("UniMP SDK \(UniMiniAppConfig.sdkVersion) initialized (HBuilderX \(UniMiniAppConfig.hbuilderChangelogID))")
@@ -95,6 +98,33 @@ final class UniMiniAppManager: NSObject, DCUniMPSDKEngineDelegate {
 
     func application(_ application: UIApplication, continue userActivity: NSUserActivity) {
         DCUniMPSDKEngine.application(application, continue: userActivity)
+    }
+
+    func application(
+        _ application: UIApplication,
+        didRegisterForRemoteNotificationsWithDeviceToken deviceToken: Data
+    ) {
+        DCUniMPSDKEngine.application(
+            application,
+            didRegisterForRemoteNotificationsWithDeviceToken: deviceToken
+        )
+    }
+
+    func application(
+        _ application: UIApplication,
+        didFailToRegisterForRemoteNotificationsWithError error: Error
+    ) {
+        DCUniMPSDKEngine.application(
+            application,
+            didFailToRegisterForRemoteNotificationsWithError: error
+        )
+    }
+
+    func application(
+        _ application: UIApplication,
+        didReceiveRemoteNotification userInfo: [AnyHashable: Any]
+    ) {
+        DCUniMPSDKEngine.application(application, didReceiveRemoteNotification: userInfo)
     }
 
     // MARK: - Resource install / version
@@ -183,6 +213,10 @@ final class UniMiniAppManager: NSObject, DCUniMPSDKEngineDelegate {
         // Re-assert capsule every open — some SDK paths reset chrome after close.
         ensureCapsuleChromeVisible()
 
+        AppLogger.info(
+            "Opening UniMP \(descriptor.appID) — Dockside request/response logs print as [UniMP] in the Xcode console",
+            category: .network
+        )
         DCUniMPSDKEngine.openUniMP(descriptor.appID, configuration: configuration) { [weak self] instance, error in
             DispatchQueue.main.async {
                 if let instance {
@@ -194,6 +228,28 @@ final class UniMiniAppManager: NSObject, DCUniMPSDKEngineDelegate {
                     self?.restoreLocalizationAfterUniMP()
                     let message = error?.localizedDescription ?? "unknown open error"
                     completion?(.failure(.openFailed(message: message)))
+                }
+            }
+        }
+    }
+
+    /// Opens an already-installed UniMP by appid with a caller-built configuration (APPLetModule flows).
+    func openInstalled(
+        appID: String,
+        configuration: DCUniMPConfiguration,
+        completion: ((Bool) -> Void)? = nil
+    ) {
+        preferEnglishLocalizationForUniMP()
+        DCUniMPSDKEngine.openUniMP(appID, configuration: configuration) { [weak self] instance, error in
+            DispatchQueue.main.async {
+                if let instance {
+                    self?.activeInstance = instance
+                    self?.activeAppID = appID
+                    completion?(true)
+                } else {
+                    self?.restoreLocalizationAfterUniMP()
+                    AppLogger.info("Failed to open UniMP \(appID): \(error?.localizedDescription ?? "unknown open error")")
+                    completion?(false)
                 }
             }
         }
@@ -325,6 +381,7 @@ final class UniMiniAppManager: NSObject, DCUniMPSDKEngineDelegate {
         }
         restoreLocalizationAfterUniMP()
         AppLogger.info("UniMP closed: \(appid)")
+        AppletPluginService.shared.handleMiniProgramClosed(appid)
     }
 
     func defaultMenuItemClicked(_ appid: String, identifier: String) {

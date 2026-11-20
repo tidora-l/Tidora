@@ -119,6 +119,21 @@ struct ChallengeWorkbenchBanner: Equatable {
     var endsAt: Date
     var winRuleTitle: String
     var requiresCatchPhoto: Bool = false
+    var requiredMethodName: String? = nil
+    var requiredBaitCategoryID: String? = nil
+
+    var locksMethod: Bool {
+        !(requiredMethodName?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ?? true)
+    }
+
+    var locksBait: Bool {
+        !(requiredBaitCategoryID?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ?? true)
+    }
+}
+
+enum ChallengeSettlementMode: Equatable {
+    case earlySettle
+    case normalSubmit
 }
 
 @Observable
@@ -199,6 +214,15 @@ final class WorkbenchViewModel {
 
     /// Fired after a trip is saved as completed (for background cloud sync).
     var onTripCompleted: (() -> Void)?
+
+    /// Fired after a challenge-linked trip is saved so Challenges can settle / show outcome.
+    var onChallengeTripSettled: ((String, TripSession, ChallengeSettlementMode) -> Void)?
+
+    /// Poll remote challenge while fishing so opponent early-settle closes the window.
+    var onPollLiveChallenge: ((String) async -> FishingChallenge?)?
+
+    private(set) var pendingChallengeSettlement: ChallengeSettlementMode?
+    private var lastChallengePollAt: Date?
 
     init(
         coordinator: TripSessionCoordinator,
@@ -520,7 +544,7 @@ final class WorkbenchViewModel {
             spots = try catalog.loadSpots()
             lures = try catalog.loadLures()
         } catch {
-            errorMessage = error.localizedDescription
+            if !NetworkError.isCancellation(error) { errorMessage = error.localizedDescription }
         }
     }
 
@@ -561,13 +585,21 @@ final class WorkbenchViewModel {
                 checkChallengeAutoEnd()
             }
         } catch {
-            errorMessage = error.localizedDescription
+            if !NetworkError.isCancellation(error) { errorMessage = error.localizedDescription }
         }
     }
 
     func present(_ sheet: WorkbenchSheet) {
         if sheet == .logCatch {
             openCollectCatch()
+            return
+        }
+        if sheet == .switchLure, !allowsSwitchBait {
+            showToast("Bait is locked by this challenge")
+            return
+        }
+        if (sheet == .switchMethod || sheet == .tripSettings), !allowsSwitchMethod {
+            showToast("Method is locked by this challenge")
             return
         }
         if sheet == .switchLure {
@@ -702,6 +734,11 @@ final class WorkbenchViewModel {
     }
 
     func switchMethod(_ name: String) {
+        guard allowsSwitchMethod else {
+            showToast("Method is locked by this challenge")
+            dismissSheet()
+            return
+        }
         let normalized = FishingMethodOption.normalizedName(name)
         if phase == .fishing || phase == .paused {
             do {
@@ -710,7 +747,7 @@ final class WorkbenchViewModel {
                 errorMessage = nil
                 dismissSheet()
             } catch {
-                errorMessage = error.localizedDescription
+                if !NetworkError.isCancellation(error) { errorMessage = error.localizedDescription }
             }
             return
         }
@@ -915,7 +952,7 @@ final class WorkbenchViewModel {
                 refreshHomepageWeather()
             }
         } catch {
-            errorMessage = error.localizedDescription
+            if !NetworkError.isCancellation(error) { errorMessage = error.localizedDescription }
         }
     }
 
@@ -939,6 +976,7 @@ final class WorkbenchViewModel {
 
     func bindChallengeBanner(_ banner: ChallengeWorkbenchBanner?) {
         challengeBanner = banner
+        applyLockedGearIfNeeded(from: banner)
         guard var active = trip, active.isLive, let banner else { return }
         var didChange = false
         if active.challengeID == nil {
@@ -959,6 +997,30 @@ final class WorkbenchViewModel {
         }
     }
 
+    private func applyLockedGearIfNeeded(from banner: ChallengeWorkbenchBanner?) {
+        guard let banner else { return }
+        if banner.locksMethod,
+           let method = banner.requiredMethodName?.trimmingCharacters(in: .whitespacesAndNewlines),
+           !method.isEmpty {
+            methodName = method
+        }
+        if banner.locksBait,
+           let baitID = banner.requiredBaitCategoryID,
+           let category = BaitCategory(rawValue: baitID) {
+            selectedLure = category.makeRef()
+            selectedBaitCategory = category
+            selectedBaitNote = ""
+        }
+    }
+
+    var allowsSwitchMethod: Bool {
+        challengeBanner?.locksMethod != true
+    }
+
+    var allowsSwitchBait: Bool {
+        challengeBanner?.locksBait != true
+    }
+
     /// Challenge rule: catch logging must include a real photo.
     var requiresCatchPhotoForChallenge: Bool {
         challengeBanner?.requiresCatchPhoto == true || trip?.challengeRequiresCatchPhoto == true
@@ -976,7 +1038,13 @@ final class WorkbenchViewModel {
         }
         phase = .ready
         errorMessage = nil
-        showToast("Challenge linked · choose method & bait, then start fishing")
+        if banner.locksMethod && banner.locksBait {
+            showToast("Challenge linked · gear locked by host · start fishing when ready")
+        } else if banner.locksMethod || banner.locksBait {
+            showToast("Challenge linked · some gear is locked · finish the rest then start")
+        } else {
+            showToast("Challenge linked · choose method & bait, then start fishing")
+        }
     }
 
     func clearChallengeBanner() {
@@ -1040,7 +1108,7 @@ final class WorkbenchViewModel {
             reloadCatalog()
             errorMessage = nil
         } catch {
-            errorMessage = error.localizedDescription
+            if !NetworkError.isCancellation(error) { errorMessage = error.localizedDescription }
         }
     }
 
@@ -1075,11 +1143,16 @@ final class WorkbenchViewModel {
                 errorMessage = nil
             }
         } catch {
-            errorMessage = error.localizedDescription
+            if !NetworkError.isCancellation(error) { errorMessage = error.localizedDescription }
         }
     }
 
     func confirmSwitchLure() {
+        guard allowsSwitchBait else {
+            showToast("Bait is locked by this challenge")
+            dismissSheet()
+            return
+        }
         do {
             let lure = try resolveSwitchLure()
             guard !lure.isUnrecorded else {
@@ -1092,7 +1165,7 @@ final class WorkbenchViewModel {
             reloadCatalog()
             showToast("Bait / lure updated")
         } catch {
-            errorMessage = error.localizedDescription
+            if !NetworkError.isCancellation(error) { errorMessage = error.localizedDescription }
         }
     }
 
@@ -1176,7 +1249,7 @@ final class WorkbenchViewModel {
             dismissCollectCatch()
             showToast("Catch saved", allowsUndo: true)
         } catch {
-            errorMessage = error.localizedDescription
+            if !NetworkError.isCancellation(error) { errorMessage = error.localizedDescription }
         }
     }
 
@@ -1189,7 +1262,7 @@ final class WorkbenchViewModel {
             lastLoggedCatchID = nil
             showToast("Catch removed")
         } catch {
-            errorMessage = error.localizedDescription
+            if !NetworkError.isCancellation(error) { errorMessage = error.localizedDescription }
         }
     }
 
@@ -1199,7 +1272,7 @@ final class WorkbenchViewModel {
             phase = .paused
             startTicker()
         } catch {
-            errorMessage = error.localizedDescription
+            if !NetworkError.isCancellation(error) { errorMessage = error.localizedDescription }
         }
     }
 
@@ -1209,7 +1282,7 @@ final class WorkbenchViewModel {
             phase = .fishing
             startTicker()
         } catch {
-            errorMessage = error.localizedDescription
+            if !NetworkError.isCancellation(error) { errorMessage = error.localizedDescription }
         }
     }
 
@@ -1217,20 +1290,34 @@ final class WorkbenchViewModel {
         trip?.challengeID != nil || challengeBanner != nil
     }
 
-    /// Challenge trips end automatically at the challenge deadline — no manual End Trip.
+    /// Challenge trips use Exit Match / challenge clock instead of End Trip.
     var allowsManualEndTrip: Bool {
         !isChallengeLinkedTrip
+    }
+
+    var allowsChallengeExitMatch: Bool {
+        isChallengeLinkedTrip && (phase == .fishing || phase == .paused)
     }
 
     func beginEnding() {
         guard phase == .fishing || phase == .paused else { return }
         guard !isEndingTrip else { return }
         if isChallengeLinkedTrip {
-            // Challenge sessions are closed by the challenge clock, not the angler.
+            // Challenge sessions are closed by Exit Match or the challenge clock.
             checkChallengeAutoEnd(force: true)
             return
         }
         endTripNow(at: Date(), toast: nil)
+    }
+
+    /// Either angler can leave early; current catches settle after the trip is saved.
+    func beginChallengeExitMatch() {
+        guard allowsChallengeExitMatch else { return }
+        pendingChallengeSettlement = .earlySettle
+        endTripNow(
+            at: Date(),
+            toast: "Match exited · save this trip to settle scores"
+        )
     }
 
     private func endTripNow(at date: Date, toast: String?) {
@@ -1253,7 +1340,7 @@ final class WorkbenchViewModel {
                 showToast(toast)
             }
         } catch {
-            errorMessage = error.localizedDescription
+            if !NetworkError.isCancellation(error) { errorMessage = error.localizedDescription }
         }
     }
 
@@ -1264,10 +1351,59 @@ final class WorkbenchViewModel {
         guard phase == .fishing || phase == .paused else { return }
         let moment = Date()
         guard force || moment >= endsAt else { return }
+        if pendingChallengeSettlement == nil {
+            pendingChallengeSettlement = .normalSubmit
+        }
         endTripNow(
             at: min(moment, endsAt),
-            toast: "Challenge window ended · trip closed automatically"
+            toast: pendingChallengeSettlement == .earlySettle
+                ? "Match settled early · save this trip"
+                : "Challenge window ended · trip closed automatically"
         )
+    }
+
+    func applyRemoteChallengeUpdate(_ challenge: FishingChallenge) {
+        let challengeID = challengeBanner?.challengeID ?? trip?.challengeID
+        guard let challengeID, challenge.id == challengeID else { return }
+
+        if challenge.endsAt != resolvedChallengeEndsAt {
+            if var banner = challengeBanner {
+                banner.endsAt = challenge.endsAt
+                challengeBanner = banner
+            }
+            if var active = trip, active.challengeEndsAt != challenge.endsAt {
+                active.challengeEndsAt = challenge.endsAt
+                trip = active
+            }
+        }
+
+        if challenge.result != nil {
+            if phase == .fishing || phase == .paused {
+                pendingChallengeSettlement = .normalSubmit
+                endTripNow(
+                    at: Date(),
+                    toast: "Match finished · save this trip to keep your log"
+                )
+            }
+        } else if Date() >= challenge.endsAt {
+            checkChallengeAutoEnd(force: true)
+        }
+    }
+
+    func pollLiveChallengeIfNeeded() {
+        guard isChallengeLinkedTrip else { return }
+        guard phase == .fishing || phase == .paused else { return }
+        guard let challengeID = challengeBanner?.challengeID ?? trip?.challengeID else { return }
+        let now = Date()
+        if let last = lastChallengePollAt, now.timeIntervalSince(last) < 12 {
+            return
+        }
+        lastChallengePollAt = now
+        Task { [weak self] in
+            guard let self, let onPollLiveChallenge else { return }
+            guard let challenge = await onPollLiveChallenge(challengeID) else { return }
+            self.applyRemoteChallengeUpdate(challenge)
+        }
     }
 
     func keepFishing() {
@@ -1280,7 +1416,7 @@ final class WorkbenchViewModel {
             phase = .fishing
             startTicker()
         } catch {
-            errorMessage = error.localizedDescription
+            if !NetworkError.isCancellation(error) { errorMessage = error.localizedDescription }
         }
     }
 
@@ -1315,11 +1451,18 @@ final class WorkbenchViewModel {
             completedTrip = finished
             trip = nil
             stopTicker()
+            let settlement = pendingChallengeSettlement
+            let challengeID = finished.challengeID
+            pendingChallengeSettlement = nil
+            challengeBanner = nil
             // Saving finishes the trip; reopen from Spots to view boards.
             finishCompleted()
             onTripCompleted?()
+            if let challengeID, let settlement {
+                onChallengeTripSettled?(challengeID, finished, settlement)
+            }
         } catch {
-            errorMessage = error.localizedDescription
+            if !NetworkError.isCancellation(error) { errorMessage = error.localizedDescription }
         }
     }
 
@@ -1353,7 +1496,7 @@ final class WorkbenchViewModel {
             )
             dismissSheet()
         } catch {
-            errorMessage = error.localizedDescription
+            if !NetworkError.isCancellation(error) { errorMessage = error.localizedDescription }
         }
     }
 
@@ -1379,7 +1522,7 @@ final class WorkbenchViewModel {
                     tripEndedAt: updated.endedAt
                 )
             } catch {
-                errorMessage = error.localizedDescription
+                if !NetworkError.isCancellation(error) { errorMessage = error.localizedDescription }
             }
         }
     }
@@ -1407,6 +1550,7 @@ final class WorkbenchViewModel {
             trip = nil
             completedTrip = nil
             completedWeatherSnapshot = nil
+            pendingChallengeSettlement = nil
             weatherNote = ""
             tideNote = ""
             notes = ""
@@ -1416,7 +1560,7 @@ final class WorkbenchViewModel {
             reloadCatalog()
             refreshHomepageWeather()
         } catch {
-            errorMessage = error.localizedDescription
+            if !NetworkError.isCancellation(error) { errorMessage = error.localizedDescription }
         }
     }
 
@@ -1484,6 +1628,7 @@ final class WorkbenchViewModel {
                 guard self.phase == .fishing || self.phase == .paused else { continue }
                 self.now = Date()
                 self.checkChallengeAutoEnd()
+                self.pollLiveChallengeIfNeeded()
             }
         }
     }

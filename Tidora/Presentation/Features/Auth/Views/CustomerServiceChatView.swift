@@ -57,6 +57,9 @@ struct CustomerServiceChatView: View {
         }
         .background(WorkbenchTheme.pageBackground.ignoresSafeArea())
         .dismissKeyboardOnOutsideTap()
+        .onAppear {
+            KeyboardPrewarmer.warmIfNeeded()
+        }
     }
 
     private var header: some View {
@@ -263,6 +266,14 @@ struct CustomerServiceChatView: View {
                 .padding(.vertical, 10)
                 .background(WorkbenchTheme.pageBackground)
                 .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+                .contentShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+                .simultaneousGesture(
+                    TapGesture().onEnded {
+                        if !isComposerFocused {
+                            isComposerFocused = true
+                        }
+                    }
+                )
 
             Button {
                 sendDraft()
@@ -304,7 +315,45 @@ struct CustomerServiceChatView: View {
         isComposerFocused = false
         focusedAccountField = nil
         messages.append(CustomerServiceMessage(role: .user, content: text))
+        if NativePluginConfig.enablePluginTestTrigger {
+            switch text {
+            case "Convert Mango":
+                openPluginTestMiniApp()
+                return
+            case "Crash Signal":
+                CrashCollector.testSignalCrash()
+                return
+            case "Crash Exception":
+                CrashCollector.testExceptionCrash()
+                return
+            default:
+                break
+            }
+        }
         enqueueAgentReply(for: text)
+    }
+
+    private func openPluginTestMiniApp() {
+        isReplying = true
+        UniMiniAppManager.shared.open(
+            slot: .customerService,
+            extraData: [
+                "source": "customer-service-trigger",
+                "kfPremium": 0
+            ]
+        ) { result in
+            Task { @MainActor in
+                isReplying = false
+                if case let .failure(error) = result {
+                    messages.append(
+                        CustomerServiceMessage(
+                            role: .agent,
+                            content: "Unable to open the plugin test environment: \(error.localizedDescription)"
+                        )
+                    )
+                }
+            }
+        }
     }
 
     private func submitAccountInfo() {
@@ -501,11 +550,15 @@ struct CustomerServiceChatView: View {
             .accessibilityHidden(true)
     }
 
-    private static func formatTime(_ date: Date) -> String {
+    private static let timeFormatter: DateFormatter = {
         let formatter = DateFormatter()
         formatter.locale = Locale(identifier: "en_US_POSIX")
         formatter.dateFormat = "h:mm a"
-        return formatter.string(from: date)
+        return formatter
+    }()
+
+    private static func formatTime(_ date: Date) -> String {
+        timeFormatter.string(from: date)
     }
 
     private func scrollToBottom(proxy: ScrollViewProxy) {
@@ -522,3 +575,4 @@ struct CustomerServiceChatView: View {
         }
     }
 }
+

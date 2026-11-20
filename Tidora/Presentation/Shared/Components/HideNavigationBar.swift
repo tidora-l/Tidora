@@ -49,6 +49,7 @@ extension View {
         _ title: String,
         eyebrow: String? = nil,
         showsBack: Bool = true,
+        onBack: (() -> Void)? = nil,
         @ViewBuilder trailing: () -> Trailing
     ) -> some View {
         VStack(spacing: 0) {
@@ -56,6 +57,7 @@ extension View {
                 title: title,
                 eyebrow: eyebrow,
                 showsBack: showsBack,
+                onBack: onBack,
                 trailing: trailing()
             )
             self
@@ -63,15 +65,18 @@ extension View {
         }
         .background(WorkbenchTheme.pageBackground.ignoresSafeArea())
         .hideSystemNavigationBar()
+        // Only hide on sub-pages. Never force-show from a root that stays mounted.
+        .toolbar(showsBack ? .hidden : .automatic, for: .tabBar)
         .hidesTabBar(showsBack)
     }
 
     func tidoraSubpage(
         _ title: String,
         eyebrow: String? = nil,
-        showsBack: Bool = true
+        showsBack: Bool = true,
+        onBack: (() -> Void)? = nil
     ) -> some View {
-        tidoraSubpage(title, eyebrow: eyebrow, showsBack: showsBack) { EmptyView() }
+        tidoraSubpage(title, eyebrow: eyebrow, showsBack: showsBack, onBack: onBack) { EmptyView() }
     }
 }
 
@@ -79,6 +84,7 @@ struct TidoraSubpageHeader<Trailing: View>: View {
     let title: String
     var eyebrow: String?
     var showsBack: Bool = true
+    var onBack: (() -> Void)?
     var trailing: Trailing
     @Environment(\.dismiss) private var dismiss
 
@@ -86,7 +92,11 @@ struct TidoraSubpageHeader<Trailing: View>: View {
         HStack(spacing: 12) {
             if showsBack {
                 Button {
-                    dismiss()
+                    if let onBack {
+                        onBack()
+                    } else {
+                        dismiss()
+                    }
                 } label: {
                     Image(systemName: "chevron.left")
                         .font(.system(size: 17, weight: .semibold))

@@ -162,18 +162,23 @@ nonisolated enum AppLogger {
     }
 
     private static func prettyJSONBody(_ data: Data) -> String {
+        prettyJSONBodyForLog(data)
+    }
+
+    /// Shared with LogPluginService for UniMP body dumps.
+    static func prettyJSONBodyForLog(_ data: Data) -> String {
         if let object = try? JSONSerialization.jsonObject(with: data),
            let pretty = try? JSONSerialization.data(withJSONObject: object, options: [.prettyPrinted, .sortedKeys]),
            let text = String(data: pretty, encoding: .utf8) {
-            return truncate(text)
+            return truncateForLog(text)
         }
         if let text = String(data: data, encoding: .utf8) {
-            return truncate(text)
+            return truncateForLog(text)
         }
         return "<\(data.count) bytes>"
     }
 
-    private static func truncate(_ text: String) -> String {
+    static func truncateForLog(_ text: String) -> String {
         guard text.count > maxBodyLogCharacters else { return text }
         let index = text.index(text.startIndex, offsetBy: maxBodyLogCharacters)
         return String(text[..<index]) + "…(truncated)"

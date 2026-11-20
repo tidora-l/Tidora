@@ -30,6 +30,9 @@ struct AuthView: View {
         }
         .animation(modeAnimation, value: viewModel.isRegisterMode)
         .dismissKeyboardOnOutsideTap()
+        .onAppear {
+            KeyboardPrewarmer.warmIfNeeded()
+        }
         .sheet(isPresented: $showCustomerService) {
             CustomerServiceChatView()
                 .presentationDetents([.large])

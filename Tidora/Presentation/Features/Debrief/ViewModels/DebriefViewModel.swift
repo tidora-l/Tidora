@@ -89,7 +89,7 @@ final class DebriefViewModel {
             isLoading = false
         } catch {
             isLoading = false
-            errorMessage = error.localizedDescription
+            if !NetworkError.isCancellation(error) { errorMessage = error.localizedDescription }
             report = nil
         }
     }
@@ -136,7 +136,7 @@ final class DebriefViewModel {
             }
             refresh()
         } catch {
-            errorMessage = error.localizedDescription
+            if !NetworkError.isCancellation(error) { errorMessage = error.localizedDescription }
         }
     }
 

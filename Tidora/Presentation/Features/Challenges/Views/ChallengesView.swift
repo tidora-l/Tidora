@@ -1,60 +1,37 @@
 import SwiftUI
 
-private enum ChallengesRoute: Hashable {
-    case records
-    case detail(String)
-}
-
 struct ChallengesView: View {
     @Bindable var viewModel: ChallengesViewModel
     @State private var showCreate = false
     @State private var showJoin = false
-    @State private var path: [ChallengesRoute] = []
+    @State private var showRecords = false
+    @State private var recordsPath: [String] = []
 
     private var activeChallengeID: String? {
         viewModel.activeChallenge?.id
     }
 
     var body: some View {
-        NavigationStack(path: $path) {
+        NavigationStack {
             rootContent
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .background(WorkbenchTheme.pageBackground.ignoresSafeArea())
-                .navigationDestination(for: ChallengesRoute.self) { route in
-                    switch route {
-                    case .records:
-                        ChallengeRecordsView(viewModel: viewModel) { challengeID in
-                            path.append(.detail(challengeID))
-                        }
-                    case .detail(let challengeID):
-                        ChallengeDetailView(
-                            viewModel: viewModel,
-                            challengeID: challengeID,
-                            locksToMatchup: false
-                        )
-                    }
-                }
                 .onAppear {
                     viewModel.onAppear()
-                    clearStaleDetailPathIfNeeded()
-                }
-                .onChange(of: activeChallengeID) { _, newValue in
-                    if newValue != nil {
-                        // Active matchup owns the root — drop any stale push stack.
-                        path = path.filter {
-                            if case .records = $0 { return true }
-                            return false
-                        }
-                    }
                 }
                 .sheet(isPresented: $showCreate) {
-                    CreateChallengeSheet(viewModel: viewModel) { _ in
-                        path = []
-                    }
+                    CreateChallengeSheet(viewModel: viewModel) { _ in }
                 }
                 .sheet(isPresented: $showJoin) {
-                    JoinChallengeSheet(viewModel: viewModel) { _ in
-                        path = []
+                    JoinChallengeSheet(viewModel: viewModel) { _ in }
+                }
+                // Records live outside the tab's stack so the tab bar never shows on them.
+                .fullScreenCover(isPresented: $showRecords, onDismiss: { recordsPath = [] }) {
+                    SlideInCover(
+                        isPresented: $showRecords,
+                        edgeSwipeEnabled: recordsPath.isEmpty
+                    ) { close in
+                        recordsFlow(close: close)
                     }
                 }
                 .overlay(alignment: .top) {
@@ -79,7 +56,7 @@ struct ChallengesView: View {
                 .alert(
                     "Something went wrong",
                     isPresented: Binding(
-                        get: { viewModel.errorMessage != nil },
+                        get: { !showRecords && viewModel.errorMessage != nil },
                         set: { if !$0 { viewModel.errorMessage = nil } }
                     )
                 ) {
@@ -98,7 +75,59 @@ struct ChallengesView: View {
                 } message: {
                     Text(viewModel.reportAcceptedMessage ?? "")
                 }
+                .sheet(
+                    isPresented: Binding(
+                        get: { viewModel.pendingOutcomeChallenge != nil },
+                        set: { presented in
+                            if !presented {
+                                viewModel.dismissOutcomeWithoutOpening()
+                            }
+                        }
+                    )
+                ) {
+                    if let challenge = viewModel.pendingOutcomeChallenge {
+                        ChallengeOutcomeSheet(
+                            challenge: challenge,
+                            currentUserID: viewModel.currentUserID
+                        ) {
+                            if let id = viewModel.acknowledgeOutcome() {
+                                openRecords(detailID: id)
+                            }
+                        }
+                    }
+                }
         }
+    }
+
+    private func recordsFlow(close: @escaping () -> Void) -> some View {
+        NavigationStack(path: $recordsPath) {
+            ChallengeRecordsView(viewModel: viewModel, onBack: close) { challengeID in
+                recordsPath.append(challengeID)
+            }
+            .navigationDestination(for: String.self) { challengeID in
+                ChallengeDetailView(
+                    viewModel: viewModel,
+                    challengeID: challengeID,
+                    locksToMatchup: false
+                )
+            }
+        }
+        .alert(
+            "Something went wrong",
+            isPresented: Binding(
+                get: { showRecords && viewModel.errorMessage != nil },
+                set: { if !$0 { viewModel.errorMessage = nil } }
+            )
+        ) {
+            Button("OK", role: .cancel) { viewModel.errorMessage = nil }
+        } message: {
+            Text(viewModel.errorMessage ?? "")
+        }
+    }
+
+    private func openRecords(detailID: String? = nil) {
+        recordsPath = detailID.map { [$0] } ?? []
+        withoutPresentationAnimation { showRecords = true }
     }
 
     @ViewBuilder
@@ -108,7 +137,7 @@ struct ChallengesView: View {
                 viewModel: viewModel,
                 challengeID: activeID,
                 locksToMatchup: true,
-                onOpenRecords: { path.append(.records) }
+                onOpenRecords: { openRecords() }
             )
         } else {
             landing
@@ -185,7 +214,7 @@ struct ChallengesView: View {
             Spacer(minLength: 8)
 
             Button {
-                path.append(.records)
+                openRecords()
             } label: {
                 Image(systemName: "list.bullet.rectangle")
                     .font(.system(size: 16, weight: .semibold))
@@ -197,14 +226,6 @@ struct ChallengesView: View {
             }
             .buttonStyle(.plain)
             .accessibilityLabel("Challenge Records")
-        }
-    }
-
-    private func clearStaleDetailPathIfNeeded() {
-        // Active matchup is shown as root, so a leftover `.detail` push is unnecessary.
-        path.removeAll {
-            if case .detail = $0 { return true }
-            return false
         }
     }
 }

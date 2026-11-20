@@ -6,6 +6,7 @@ struct WorkbenchView: View {
     let makePastTripViewModel: () -> PastTripViewModel
     @State private var showKeepFishingConfirm = false
     @State private var showAbandonConfirm = false
+    @State private var showExitMatchConfirm = false
     @State private var metricDetailKind: ReviewMetricDetailKind?
     @State private var selectedCatchDetail: CatchEntry?
 
@@ -131,6 +132,14 @@ struct WorkbenchView: View {
                 Button("Stay on Review", role: .cancel) {}
             } message: {
                 Text("Go back to fishing? Review time will count as a pause.")
+            }
+            .alert("Exit Match?", isPresented: $showExitMatchConfirm) {
+                Button("Keep Fishing", role: .cancel) {}
+                Button("Exit & Settle", role: .destructive) {
+                    viewModel.beginChallengeExitMatch()
+                }
+            } message: {
+                Text("Current catches for both anglers will be settled now. Save this trip afterward to keep it in your fishing logs.")
             }
             .alert("Discard This Trip?", isPresented: $showAbandonConfirm) {
                 Button("Discard Trip", role: .destructive) {
@@ -268,7 +277,7 @@ struct WorkbenchView: View {
                     methodIcon: viewModel.hasChosenStartMethod
                         ? FishingMethodOption.option(named: viewModel.methodName)
                         : nil,
-                    title: "Method",
+                    title: viewModel.allowsSwitchMethod ? "Method" : "Method · Locked",
                     value: viewModel.hasChosenStartMethod ? viewModel.methodName : "Select method",
                     valueIsPlaceholder: !viewModel.hasChosenStartMethod
                 ) {
@@ -278,7 +287,7 @@ struct WorkbenchView: View {
                 settingRow(
                     icon: .lure,
                     baitCategory: viewModel.hasChosenStartBait ? viewModel.selectedLure.category : nil,
-                    title: "Bait & Lures",
+                    title: viewModel.allowsSwitchBait ? "Bait & Lures" : "Bait · Locked",
                     value: viewModel.hasChosenStartBait ? readyBaitValue : "Select bait",
                     valueIsPlaceholder: !viewModel.hasChosenStartBait
                 ) {
@@ -670,7 +679,7 @@ struct WorkbenchView: View {
                         locked: true
                     ) {}
                     liveToolButton(
-                        title: "Switch",
+                        title: viewModel.allowsSwitchBait ? "Switch" : "Locked",
                         subtitle: "Bait",
                         icon: .lure,
                         baitCategory: viewModel.currentLure.category
@@ -678,7 +687,7 @@ struct WorkbenchView: View {
                         viewModel.present(.switchLure)
                     }
                     liveToolButton(
-                        title: "Switch",
+                        title: viewModel.allowsSwitchMethod ? "Switch" : "Locked",
                         subtitle: "Method",
                         icon: .method,
                         method: FishingMethodOption.option(
@@ -706,7 +715,7 @@ struct WorkbenchView: View {
                     spacing: 10
                 ) {
                     liveToolButton(
-                        title: "Switch",
+                        title: viewModel.allowsSwitchBait ? "Switch" : "Locked",
                         subtitle: "Bait",
                         icon: .lure,
                         baitCategory: viewModel.currentLure.category
@@ -714,7 +723,7 @@ struct WorkbenchView: View {
                         viewModel.present(.switchLure)
                     }
                     liveToolButton(
-                        title: "Switch",
+                        title: viewModel.allowsSwitchMethod ? "Switch" : "Locked",
                         subtitle: "Method",
                         icon: .method,
                         method: FishingMethodOption.option(
@@ -753,20 +762,35 @@ struct WorkbenchView: View {
                         )
                 }
                 .buttonStyle(.plain)
-            } else {
-                Text("Ends automatically when the challenge window closes · \(viewModel.challengeBannerCountdownText)")
-                    .font(.system(size: 12, weight: .medium))
-                    .foregroundStyle(WorkbenchTheme.secondary)
-                    .multilineTextAlignment(.center)
-                    .frame(maxWidth: .infinity)
-                    .padding(.vertical, 12)
-                    .padding(.horizontal, 10)
-                    .background(WorkbenchTheme.surface.opacity(0.55))
-                    .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
-                    .overlay(
-                        RoundedRectangle(cornerRadius: 14, style: .continuous)
-                            .stroke(WorkbenchTheme.hairline, lineWidth: 1)
-                    )
+            } else if viewModel.allowsChallengeExitMatch {
+                VStack(spacing: 10) {
+                    Text("Ends automatically when the challenge window closes · \(viewModel.challengeBannerCountdownText)")
+                        .font(.system(size: 12, weight: .medium))
+                        .foregroundStyle(WorkbenchTheme.secondary)
+                        .multilineTextAlignment(.center)
+                        .frame(maxWidth: .infinity)
+
+                    Button {
+                        showExitMatchConfirm = true
+                    } label: {
+                        Text("Exit Match")
+                            .font(.system(size: 15, weight: .semibold))
+                            .foregroundStyle(WorkbenchTheme.ink)
+                            .frame(maxWidth: .infinity)
+                            .padding(.vertical, 13)
+                            .background(WorkbenchTheme.amber.opacity(0.85))
+                            .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+                    }
+                    .buttonStyle(.plain)
+                }
+                .padding(.vertical, 10)
+                .padding(.horizontal, 10)
+                .background(WorkbenchTheme.surface.opacity(0.55))
+                .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+                .overlay(
+                    RoundedRectangle(cornerRadius: 14, style: .continuous)
+                        .stroke(WorkbenchTheme.hairline, lineWidth: 1)
+                )
             }
         }
     }

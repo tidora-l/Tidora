@@ -8,6 +8,15 @@ enum NetworkError: Error, LocalizedError, Equatable {
     case transport(String)
     case unauthorized
     case serverMessage(String)
+    /// The request was cancelled (view disappeared, task replaced). Never show to users.
+    case cancelled
+
+    static func isCancellation(_ error: Error) -> Bool {
+        if error is CancellationError { return true }
+        if let network = error as? NetworkError, network == .cancelled { return true }
+        if (error as? URLError)?.code == .cancelled { return true }
+        return false
+    }
 
     var errorDescription: String? {
         switch self {
@@ -25,6 +34,8 @@ enum NetworkError: Error, LocalizedError, Equatable {
             return "Unauthorized"
         case .serverMessage(let message):
             return message
+        case .cancelled:
+            return "Request cancelled"
         }
     }
 }

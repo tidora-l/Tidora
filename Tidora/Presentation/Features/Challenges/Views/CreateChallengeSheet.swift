@@ -129,6 +129,46 @@ struct CreateChallengeSheet: View {
                         .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
                     }
 
+                    section(
+                        number: "04",
+                        title: "Gear rules",
+                        subtitle: "Optional locks. Unlocked means each angler picks freely after starting."
+                    ) {
+                        toggleRow(
+                            title: "Lock fishing method",
+                            subtitle: "Both anglers must use this method and cannot switch mid-match.",
+                            isOn: $viewModel.createDraft.locksMethod
+                        )
+                        .padding(.horizontal, 12)
+                        .padding(.vertical, 4)
+                        .background(WorkbenchTheme.pageBackground)
+                        .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+                        .onChange(of: viewModel.createDraft.locksMethod) { _, locked in
+                            if !locked { viewModel.createDraft.requiredMethodName = nil }
+                        }
+
+                        if viewModel.createDraft.locksMethod {
+                            methodPicker
+                        }
+
+                        toggleRow(
+                            title: "Lock bait",
+                            subtitle: "Both anglers must use this bait and cannot switch mid-match.",
+                            isOn: $viewModel.createDraft.locksBait
+                        )
+                        .padding(.horizontal, 12)
+                        .padding(.vertical, 4)
+                        .background(WorkbenchTheme.pageBackground)
+                        .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+                        .onChange(of: viewModel.createDraft.locksBait) { _, locked in
+                            if !locked { viewModel.createDraft.requiredBaitCategoryID = nil }
+                        }
+
+                        if viewModel.createDraft.locksBait {
+                            baitPicker
+                        }
+                    }
+
                     Text("1v1 for now. Scores use recorded catches and publish only after both anglers submit.")
                         .font(.system(size: 12))
                         .foregroundStyle(WorkbenchTheme.secondary)
@@ -231,6 +271,94 @@ struct CreateChallengeSheet: View {
             )
         )
         .clipShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
+    }
+
+    private var methodPicker: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            fieldLabel("Required method")
+            LazyVGrid(
+                columns: [GridItem(.flexible(), spacing: 8), GridItem(.flexible(), spacing: 8)],
+                spacing: 8
+            ) {
+                ForEach(FishingMethodOption.allCases) { method in
+                    Button {
+                        viewModel.createDraft.requiredMethodName = method.rawValue
+                    } label: {
+                        HStack(spacing: 8) {
+                            WorkbenchIcon(icon: .method, size: 16, color: WorkbenchTheme.deepSea)
+                            Text(method.rawValue)
+                                .font(.system(size: 12, weight: .semibold))
+                                .foregroundStyle(WorkbenchTheme.ink)
+                                .lineLimit(1)
+                                .minimumScaleFactor(0.8)
+                            Spacer(minLength: 0)
+                        }
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 10)
+                        .background(
+                            viewModel.createDraft.requiredMethodName == method.rawValue
+                                ? WorkbenchTheme.mint.opacity(0.22)
+                                : WorkbenchTheme.pageBackground
+                        )
+                        .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                        .overlay(
+                            RoundedRectangle(cornerRadius: 12, style: .continuous)
+                                .stroke(
+                                    viewModel.createDraft.requiredMethodName == method.rawValue
+                                        ? WorkbenchTheme.mint
+                                        : WorkbenchTheme.hairline,
+                                    lineWidth: 1
+                                )
+                        )
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+        }
+    }
+
+    private var baitPicker: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            fieldLabel("Required bait")
+            LazyVGrid(
+                columns: [GridItem(.flexible(), spacing: 8), GridItem(.flexible(), spacing: 8)],
+                spacing: 8
+            ) {
+                ForEach(BaitCategory.allCases) { category in
+                    Button {
+                        viewModel.createDraft.requiredBaitCategoryID = category.rawValue
+                    } label: {
+                        HStack(spacing: 8) {
+                            BaitCategoryIcon(category: category, size: 18, color: WorkbenchTheme.deepSea)
+                            Text(category.title)
+                                .font(.system(size: 12, weight: .semibold))
+                                .foregroundStyle(WorkbenchTheme.ink)
+                                .lineLimit(1)
+                                .minimumScaleFactor(0.8)
+                            Spacer(minLength: 0)
+                        }
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 10)
+                        .background(
+                            viewModel.createDraft.requiredBaitCategoryID == category.rawValue
+                                ? WorkbenchTheme.mint.opacity(0.22)
+                                : WorkbenchTheme.pageBackground
+                        )
+                        .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                        .overlay(
+                            RoundedRectangle(cornerRadius: 12, style: .continuous)
+                                .stroke(
+                                    viewModel.createDraft.requiredBaitCategoryID == category.rawValue
+                                        ? WorkbenchTheme.mint
+                                        : WorkbenchTheme.hairline,
+                                    lineWidth: 1
+                                )
+                        )
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+        }
     }
 
     private var scoringRuleRow: some View {

@@ -145,6 +145,9 @@ final class URLSessionAPIClient: APIClient {
             // Request/response already logged above for HTTP outcomes.
             throw error
         } catch {
+            if error is CancellationError || (error as? URLError)?.code == .cancelled {
+                throw NetworkError.cancelled
+            }
             let wrapped = NetworkError.transport(error.localizedDescription)
             AppLogger.networkFailure(
                 id: requestID,

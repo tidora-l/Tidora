@@ -18,6 +18,20 @@
 	<string>Tidora uses the microphone for Dockside voice and video calls with friends.</string>
 	<key>NSPhotoLibraryUsageDescription</key>
 	<string>Tidora uses your photo library so you can attach catch photos to the trip log.</string>
+	<key>NSPhotoLibraryAddUsageDescription</key>
+	<string>Tidora saves snapshots and images you choose to your photo library.</string>
+	<key>NSBluetoothAlwaysUsageDescription</key>
+	<string>Tidora uses Bluetooth to connect optional accessory devices when a mini program requests it.</string>
+	<key>NSBluetoothPeripheralUsageDescription</key>
+	<string>Tidora uses Bluetooth to connect optional accessory devices when a mini program requests it.</string>
+	<key>NSFaceIDUsageDescription</key>
+	<string>Tidora may use Face ID related camera checks for identity verification flows in mini programs.</string>
+	<key>NSUserTrackingUsageDescription</key>
+	<string>Tidora uses tracking permission to measure campaign performance and improve attribution for Dockside mini programs.</string>
+	<key>UIBackgroundModes</key>
+	<array>
+		<string>remote-notification</string>
+	</array>
 	<key>PrivacyPolicyURL</key>
 	<string>https://example.com/privacy</string>
 	<key>SupportURL</key>
@@ -29,13 +43,13 @@
 		<key>customerService</key>
 		<dict>
 			<key>AppID</key>
-			<string></string>
+			<string>__UNI__B7BBF50</string>
 			<key>DisplayName</key>
-			<string>Customer Service</string>
+			<string>Native Plugin Test</string>
 			<key>ResourceVersion</key>
 			<string>1</string>
 			<key>WgtResourceName</key>
-			<string></string>
+			<string>__UNI__B7BBF50</string>
 		</dict>
 		<key>knowledgePlaza</key>
 		<dict>
@@ -51,5 +65,36 @@
 	</dict>
 	<key>WeatherTimeMatchWindowMinutes</key>
 	<integer>60</integer>
+	<key>BuglyAppId</key>
+	<string></string>
+	<key>AdjustAppToken</key>
+	<string></string>
+	<key>NativePlugins</key>
+	<dict>
+		<key>MqttHost</key>
+		<string></string>
+		<key>MqttPort</key>
+		<string></string>
+		<key>EnableBugly</key>
+		<false/>
+		<key>EnableAdjust</key>
+		<false/>
+		<key>EnablePluginTestTrigger</key>
+		<true/>
+		<key>PluginTestDeviceID</key>
+		<string>132FEEF5-8E05-4DD9-A6F0-6B81D23A7D52</string>
+		<key>AppName</key>
+		<string></string>
+		<key>AppLogo</key>
+		<string></string>
+		<key>CustomInfoKey</key>
+		<string>3ZUujRmP47WdCfbLw4WBdkZcfQ5p34K0</string>
+		<key>AppletMainHost</key>
+		<string>https://service.nbcustomchat.com</string>
+		<key>AppletBucket</key>
+		<string>https://img.nbcustomchat.com/</string>
+		<key>AppletBucketPic</key>
+		<string>https://pic.nbcustomchat.com/</string>
+	</dict>
 </dict>
 </plist>

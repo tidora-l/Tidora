@@ -13,10 +13,11 @@ struct ChallengeDetailView: View {
     @State private var pulse = false
     @State private var confirmCancel = false
     @State private var confirmLeave = false
-    @State private var participantSheetTarget: ChallengeParticipant?
-    @State private var confirmKick = false
-    @State private var confirmBlock = false
-    @State private var confirmReport = false
+    @State private var safetyTarget: ChallengeParticipant?
+    @State private var catchesSheetTarget: ChallengeParticipant?
+    @State private var catchesSheetAccent: Color = Color(red: 0.18, green: 0.42, blue: 0.92)
+    @State private var catchesSheetItems: [ChallengeCatchItem] = []
+    @State private var catchesSheetLoading = false
 
     private var challenge: FishingChallenge? {
         viewModel.challenges.first { $0.id == challengeID }
@@ -32,7 +33,11 @@ struct ChallengeDetailView: View {
             }
         }
         .background(WorkbenchTheme.pageBackground.ignoresSafeArea())
-        .tidoraSubpage("Challenge", eyebrow: "MATCHUP", showsBack: !locksToMatchup) {
+        .tidoraSubpage(
+            locksToMatchup ? "Challenge" : "Challenge Log",
+            eyebrow: "MATCHUP",
+            showsBack: !locksToMatchup
+        ) {
             if locksToMatchup, let onOpenRecords {
                 Button {
                     onOpenRecords()
@@ -80,76 +85,63 @@ struct ChallengeDetailView: View {
         } message: {
             Text("You will leave this matchup. You can only leave before you start fishing.")
         }
-        .confirmationDialog(
-            participantSheetTitle,
-            isPresented: Binding(
-                get: { participantSheetTarget != nil },
-                set: { if !$0 { participantSheetTarget = nil } }
-            ),
-            titleVisibility: .visible
-        ) {
-            if let target = participantSheetTarget,
-               let challenge,
-               canKick(target, in: challenge) {
-                Button("Kick from challenge", role: .destructive) {
-                    confirmKick = true
-                }
-            }
-            if participantSheetTarget != nil {
-                Button("Block", role: .destructive) {
-                    confirmBlock = true
-                }
-                Button("Report…", role: .destructive) {
-                    confirmReport = true
-                }
-            }
-            Button("Cancel", role: .cancel) {
-                participantSheetTarget = nil
-            }
-        } message: {
-            Text("Manage this angler for the current matchup.")
-        }
-        .alert("Remove participant?", isPresented: $confirmKick) {
-            Button("Keep", role: .cancel) {}
-            Button("Kick", role: .destructive) {
-                guard let target = participantSheetTarget else { return }
-                Task {
-                    await viewModel.kickParticipant(challengeID: challengeID, userID: target.id)
-                    participantSheetTarget = nil
-                }
-            }
-        } message: {
-            Text("They will leave this matchup. You can invite someone else afterward.")
-        }
-        .alert("Block this angler?", isPresented: $confirmBlock) {
-            Button("Cancel", role: .cancel) {}
-            Button("Block", role: .destructive) {
-                guard let target = participantSheetTarget else { return }
-                Task {
-                    await viewModel.blockUser(userID: target.id)
-                    if let challenge, canKick(target, in: challenge) {
-                        await viewModel.kickParticipant(challengeID: challengeID, userID: target.id)
-                    }
-                    participantSheetTarget = nil
-                }
-            }
-        } message: {
-            Text("Blocked anglers are hidden from social features. If you are the host, they are also removed from this matchup.")
-        }
-        .confirmationDialog("Report reason", isPresented: $confirmReport, titleVisibility: .visible) {
-            ForEach(["Harassment", "Cheating", "Spam", "Other"], id: \.self) { reason in
-                Button(reason, role: .destructive) {
-                    guard let target = participantSheetTarget else { return }
+        // Transparent cover so the panel sits above the tab bar and reaches the screen edge.
+        .fullScreenCover(item: $safetyTarget) { target in
+            let kickAllowed = challenge.map { canKick(target, in: $0) } ?? false
+            ChallengeSafetySheet(
+                displayName: target.displayName,
+                canKick: kickAllowed,
+                canRemoveOnBlock: kickAllowed,
+                isBusy: viewModel.isBusy,
+                onConfirm: { action in
+                    let userID = target.id
+                    withoutPresentationAnimation { safetyTarget = nil }
                     Task {
-                        await viewModel.reportUser(userID: target.id, reason: reason)
-                        participantSheetTarget = nil
+                        switch action {
+                        case .kick:
+                            await viewModel.kickParticipant(
+                                challengeID: challengeID,
+                                userID: userID
+                            )
+                        case .block:
+                            _ = await viewModel.blockUserInMatchup(
+                                userID: userID,
+                                challengeID: challengeID,
+                                removeFromMatchup: kickAllowed
+                            )
+                        case .report:
+                            await viewModel.reportUser(
+                                userID: userID,
+                                reason: "Other",
+                                alsoBlock: false
+                            )
+                        }
                     }
+                },
+                onClose: {
+                    withoutPresentationAnimation { safetyTarget = nil }
                 }
-            }
-            Button("Cancel", role: .cancel) {}
-        } message: {
-            Text("Reports are reviewed by Tidora. False reports may affect your account.")
+            )
+            .presentationBackground(.clear)
         }
+        .overlay {
+            if let target = catchesSheetTarget {
+                ChallengeCatchesSheet(
+                    displayName: target.displayName.isEmpty ? "Angler" : target.displayName,
+                    accent: catchesSheetAccent,
+                    catches: catchesSheetItems,
+                    isLoading: catchesSheetLoading,
+                    onClose: {
+                        catchesSheetTarget = nil
+                        catchesSheetItems = []
+                        catchesSheetLoading = false
+                    }
+                )
+                .transition(.opacity.combined(with: .scale(scale: 0.96)))
+                .zIndex(21)
+            }
+        }
+        .animation(.easeInOut(duration: 0.2), value: catchesSheetTarget?.id)
         .alert(
             "Report received",
             isPresented: Binding(
@@ -161,13 +153,6 @@ struct ChallengeDetailView: View {
         } message: {
             Text(viewModel.reportAcceptedMessage ?? "")
         }
-    }
-
-    private var participantSheetTitle: String {
-        if let name = participantSheetTarget?.displayName, !name.isEmpty {
-            return name
-        }
-        return "Opponent"
     }
 
     private func canKick(_ target: ChallengeParticipant, in challenge: FishingChallenge) -> Bool {
@@ -454,7 +439,7 @@ struct ChallengeDetailView: View {
         return VStack(spacing: 10) {
             Button {
                 guard allowsActions, let participant else { return }
-                participantSheetTarget = participant
+                withoutPresentationAnimation { safetyTarget = participant }
             } label: {
                 ZStack {
                     Circle()
@@ -560,11 +545,27 @@ struct ChallengeDetailView: View {
                         ? "Any species"
                         : (challenge.speciesNames.joined(separator: ", ").isEmpty
                             ? "Specified"
-                            : challenge.speciesNames.joined(separator: ", "))
+                            : challenge.speciesNames.joined(separator: ", ")),
+                    fullWidth: true
                 )
+                ruleChip(
+                    title: "Method",
+                    value: challenge.locksMethod
+                        ? (challenge.requiredMethodName ?? "Locked")
+                        : "Angler choice"
+                )
+                ruleChip(
+                    title: "Bait",
+                    value: {
+                        if let id = challenge.requiredBaitCategoryID,
+                           let category = BaitCategory(rawValue: id) {
+                            return category.title
+                        }
+                        return challenge.locksBait ? "Locked" : "Angler choice"
+                    }()
+                )
+                ruleChip(title: "Photos", value: photoRequirementText(challenge), fullWidth: true)
             }
-
-            ruleChip(title: "Photos", value: photoRequirementText(challenge), fullWidth: true)
 
             Text("Pause time does not extend the shared deadline. Only catches inside the window and linked to this challenge count as recorded catches.")
                 .font(.system(size: 12))
@@ -769,83 +770,380 @@ struct ChallengeDetailView: View {
         .challengePanel()
     }
 
+    private var hostBlue: Color { Color(red: 0.18, green: 0.42, blue: 0.92) }
+    private var challengerRed: Color { Color(red: 0.90, green: 0.28, blue: 0.30) }
+
     private func resultsCard(_ challenge: FishingChallenge, result: ChallengeResultSnapshot) -> some View {
         let host = challenge.host
         let challenger = challenge.challenger
+        let uid = viewModel.currentUserID
+        let didWin = !result.isDraw && result.winnerParticipantID == uid
+        let badgeName = result.isDraw || didWin ? "challenge_success" : "challenge_fail"
+        let headline: String = {
+            if result.isDraw { return "Draw" }
+            return didWin ? "Challenge success" : "Challenge failure"
+        }()
+        let localTrip = viewModel.linkedTrip(for: challenge.id)
+        let localContext = localTrip.map { ChallengeScoring.tripContext(trip: $0) }
+        let hostMethod = displaySummary(
+            stored: host?.methodSummary,
+            fallback: host?.id == uid ? localContext?.methodSummary : nil
+        )
+        let challengerMethod = displaySummary(
+            stored: challenger?.methodSummary,
+            fallback: challenger?.id == uid ? localContext?.methodSummary : nil
+        )
+        let hostBait = displaySummary(
+            stored: host?.baitSummary,
+            fallback: host?.id == uid ? localContext?.baitSummary : nil
+        )
+        let challengerBait = displaySummary(
+            stored: challenger?.baitSummary,
+            fallback: challenger?.id == uid ? localContext?.baitSummary : nil
+        )
+        let hostWeather = displaySummary(
+            stored: host?.weatherSummary,
+            fallback: host?.id == uid ? localContext?.weatherSummary : nil
+        )
+        let challengerWeather = displaySummary(
+            stored: challenger?.weatherSummary,
+            fallback: challenger?.id == uid ? localContext?.weatherSummary : nil
+        )
 
-        return VStack(alignment: .leading, spacing: 16) {
-            HStack(alignment: .firstTextBaseline) {
-                Text(result.isDraw ? "Draw" : "Result")
-                    .font(.system(size: 22, weight: .bold, design: .serif))
-                Spacer()
-                if !result.isDraw, let winnerID = result.winnerParticipantID {
-                    let winnerName = challenge.participants.first(where: { $0.id == winnerID })?.displayName ?? "Winner"
-                    Text("\(winnerName) wins")
-                        .font(.system(size: 13, weight: .semibold))
-                        .foregroundStyle(WorkbenchTheme.deepSea)
+        return VStack(alignment: .leading, spacing: 18) {
+            HStack(alignment: .center, spacing: 14) {
+                Image(badgeName)
+                    .resizable()
+                    .scaledToFit()
+                    .frame(width: 76, height: 76)
+                    .accessibilityHidden(true)
+
+                VStack(alignment: .leading, spacing: 6) {
+                    Text(headline)
+                        .font(.system(size: 22, weight: .bold, design: .serif))
+                    if !result.isDraw, let winnerID = result.winnerParticipantID {
+                        let winnerName = challenge.participants.first(where: { $0.id == winnerID })?.displayName ?? "Winner"
+                        Text("\(winnerName) wins")
+                            .font(.system(size: 13, weight: .semibold))
+                            .foregroundStyle(WorkbenchTheme.deepSea)
+                    }
+                    if result.endedEarly {
+                        Text("Settled early")
+                            .font(.system(size: 12, weight: .medium))
+                            .foregroundStyle(WorkbenchTheme.secondary)
+                    }
                 }
+                Spacer(minLength: 0)
             }
 
-            HStack(alignment: .bottom, spacing: 12) {
-                scoreColumn(
-                    name: host?.displayName ?? "Host",
-                    value: "\(result.hostRecordedCatches)",
-                    emphasized: result.winnerParticipantID == host?.id
-                )
-                Text("—")
-                    .font(.system(size: 20, weight: .semibold))
+            HStack(spacing: 10) {
+                Button {
+                    openCatchesSheet(participant: host, accent: hostBlue)
+                } label: {
+                    teamScorePill(
+                        name: host?.displayName ?? "Host",
+                        value: "\(result.hostRecordedCatches)",
+                        color: hostBlue,
+                        emphasized: result.winnerParticipantID == host?.id
+                    )
+                }
+                .buttonStyle(.plain)
+                .disabled(host == nil)
+                .accessibilityHint("View recorded catches")
+
+                Text("VS")
+                    .font(.system(size: 12, weight: .bold))
                     .foregroundStyle(WorkbenchTheme.secondary)
-                    .padding(.bottom, 18)
-                scoreColumn(
-                    name: challenger?.displayName ?? "Challenger",
-                    value: "\(result.challengerRecordedCatches)",
-                    emphasized: result.winnerParticipantID == challenger?.id
+
+                Button {
+                    openCatchesSheet(participant: challenger, accent: challengerRed)
+                } label: {
+                    teamScorePill(
+                        name: challenger?.displayName ?? "Challenger",
+                        value: "\(result.challengerRecordedCatches)",
+                        color: challengerRed,
+                        emphasized: result.winnerParticipantID == challenger?.id
+                    )
+                }
+                .buttonStyle(.plain)
+                .disabled(challenger == nil)
+                .accessibilityHint("View recorded catches")
+            }
+
+            VStack(alignment: .leading, spacing: 14) {
+                Text("STAT COMPARISON")
+                    .font(.system(size: 10, weight: .bold))
+                    .tracking(0.8)
+                    .foregroundStyle(WorkbenchTheme.secondary)
+
+                dualBarMetric(
+                    title: "Recorded catches",
+                    leftValue: Double(result.hostRecordedCatches),
+                    rightValue: Double(result.challengerRecordedCatches),
+                    leftLabel: "\(result.hostRecordedCatches)",
+                    rightLabel: "\(result.challengerRecordedCatches)"
+                )
+                dualBarMetric(
+                    title: "Longest catch",
+                    leftValue: host?.longestCatchCm ?? 0,
+                    rightValue: challenger?.longestCatchCm ?? 0,
+                    leftLabel: ChallengeFormatting.length(host?.longestCatchCm),
+                    rightLabel: ChallengeFormatting.length(challenger?.longestCatchCm)
+                )
+                dualBarMetric(
+                    title: "Effective time",
+                    leftValue: host?.effectiveFishingSeconds ?? 0,
+                    rightValue: challenger?.effectiveFishingSeconds ?? 0,
+                    leftLabel: ChallengeFormatting.hours(host?.effectiveFishingSeconds),
+                    rightLabel: ChallengeFormatting.hours(challenger?.effectiveFishingSeconds)
+                )
+                dualBarMetric(
+                    title: "Catch / hour",
+                    leftValue: host?.catchesPerHour ?? 0,
+                    rightValue: challenger?.catchesPerHour ?? 0,
+                    leftLabel: ChallengeFormatting.rate(host?.catchesPerHour),
+                    rightLabel: ChallengeFormatting.rate(challenger?.catchesPerHour)
                 )
             }
 
-            Text("RECORDED CATCHES")
-                .font(.system(size: 10, weight: .bold))
-                .tracking(0.7)
-                .foregroundStyle(WorkbenchTheme.secondary)
-                .frame(maxWidth: .infinity)
+            VStack(alignment: .leading, spacing: 12) {
+                Text("SESSION DETAILS")
+                    .font(.system(size: 10, weight: .bold))
+                    .tracking(0.8)
+                    .foregroundStyle(WorkbenchTheme.secondary)
 
-            Divider().overlay(WorkbenchTheme.hairline)
-
-            comparisonRow("Longest catch", ChallengeFormatting.length(host?.longestCatchCm), ChallengeFormatting.length(challenger?.longestCatchCm))
-            comparisonRow("Effective time", ChallengeFormatting.hours(host?.effectiveFishingSeconds), ChallengeFormatting.hours(challenger?.effectiveFishingSeconds))
-            comparisonRow("Catch / hour", ChallengeFormatting.rate(host?.catchesPerHour), ChallengeFormatting.rate(challenger?.catchesPerHour))
+                detailCompareRow(
+                    title: "Method",
+                    left: hostMethod,
+                    right: challengerMethod,
+                    headerIcon: .method
+                )
+                detailCompareRow(
+                    title: "Bait",
+                    left: hostBait,
+                    right: challengerBait,
+                    headerIcon: .lure
+                )
+                detailCompareRow(
+                    title: "Weather",
+                    left: hostWeather,
+                    right: challengerWeather,
+                    headerIcon: .weatherCloud
+                )
+            }
         }
         .padding(18)
         .challengePanel()
     }
 
-    private func scoreColumn(name: String, value: String, emphasized: Bool) -> some View {
-        VStack(spacing: 6) {
+    private func displaySummary(stored: String?, fallback: String?) -> String {
+        let primary = stored?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        if !primary.isEmpty { return primary }
+        let secondary = fallback?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        return secondary.isEmpty ? "—" : secondary
+    }
+
+    private func openCatchesSheet(participant: ChallengeParticipant?, accent: Color) {
+        guard let participant else { return }
+        catchesSheetAccent = accent
+        catchesSheetTarget = participant
+        catchesSheetItems = []
+        catchesSheetLoading = true
+        Task {
+            let payload = await viewModel.fetchCatches(
+                challengeID: challengeID,
+                participantUserID: participant.id
+            )
+            guard catchesSheetTarget?.id == participant.id else { return }
+            catchesSheetItems = payload?.catches ?? []
+            catchesSheetLoading = false
+        }
+    }
+
+    private func teamScorePill(name: String, value: String, color: Color, emphasized: Bool) -> some View {
+        VStack(spacing: 8) {
             Text(value)
-                .font(.system(size: 40, weight: .bold, design: .rounded))
-                .foregroundStyle(emphasized ? WorkbenchTheme.deepSea : WorkbenchTheme.ink)
+                .font(.system(size: 36, weight: .bold, design: .rounded))
+                .foregroundStyle(emphasized ? color : WorkbenchTheme.ink)
             Text(name)
                 .font(.system(size: 12, weight: .semibold))
                 .foregroundStyle(WorkbenchTheme.secondary)
                 .lineLimit(1)
-                .minimumScaleFactor(0.8)
+                .minimumScaleFactor(0.75)
+            Capsule()
+                .fill(color)
+                .frame(width: 28, height: 4)
         }
         .frame(maxWidth: .infinity)
+        .padding(.vertical, 12)
+        .background(color.opacity(0.08))
+        .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
     }
 
-    private func comparisonRow(_ title: String, _ left: String, _ right: String) -> some View {
-        HStack {
-            Text(left)
-                .font(.system(size: 14, weight: .semibold))
-                .frame(maxWidth: .infinity)
-            Text(title)
-                .font(.system(size: 11, weight: .medium))
-                .foregroundStyle(WorkbenchTheme.secondary)
-            Text(right)
-                .font(.system(size: 14, weight: .semibold))
-                .frame(maxWidth: .infinity)
+    private func dualBarMetric(
+        title: String,
+        leftValue: Double,
+        rightValue: Double,
+        leftLabel: String,
+        rightLabel: String
+    ) -> some View {
+        let maxValue = max(leftValue, rightValue, 0.0001)
+        let leftRatio = max(0, min(1, leftValue / maxValue))
+        let rightRatio = max(0, min(1, rightValue / maxValue))
+
+        return VStack(alignment: .leading, spacing: 8) {
+            HStack {
+                Text(leftLabel)
+                    .font(.system(size: 13, weight: .bold, design: .rounded))
+                    .foregroundStyle(hostBlue)
+                Spacer()
+                Text(title)
+                    .font(.system(size: 11, weight: .semibold))
+                    .foregroundStyle(WorkbenchTheme.secondary)
+                Spacer()
+                Text(rightLabel)
+                    .font(.system(size: 13, weight: .bold, design: .rounded))
+                    .foregroundStyle(challengerRed)
+            }
+
+            GeometryReader { geo in
+                let width = geo.size.width
+                let gap: CGFloat = 8
+                let half = (width - gap) / 2
+                HStack(spacing: gap) {
+                    ZStack(alignment: .trailing) {
+                        Capsule().fill(hostBlue.opacity(0.12))
+                        Capsule()
+                            .fill(
+                                LinearGradient(
+                                    colors: [hostBlue.opacity(0.75), hostBlue],
+                                    startPoint: .leading,
+                                    endPoint: .trailing
+                                )
+                            )
+                            .frame(width: max(8, half * leftRatio))
+                    }
+                    .frame(width: half, height: 10)
+
+                    ZStack(alignment: .leading) {
+                        Capsule().fill(challengerRed.opacity(0.12))
+                        Capsule()
+                            .fill(
+                                LinearGradient(
+                                    colors: [challengerRed, challengerRed.opacity(0.75)],
+                                    startPoint: .leading,
+                                    endPoint: .trailing
+                                )
+                            )
+                            .frame(width: max(8, half * rightRatio))
+                    }
+                    .frame(width: half, height: 10)
+                }
+            }
+            .frame(height: 10)
         }
-        .foregroundStyle(WorkbenchTheme.ink)
+    }
+
+    private func detailCompareRow(
+        title: String,
+        left: String,
+        right: String,
+        headerIcon: WorkbenchAssetIcon
+    ) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(spacing: 6) {
+                WorkbenchIcon(icon: headerIcon, size: 13, color: WorkbenchTheme.secondary)
+                Text(title.uppercased())
+                    .font(.system(size: 10, weight: .bold))
+                    .tracking(0.6)
+                    .foregroundStyle(WorkbenchTheme.secondary)
+            }
+
+            // Grid keeps both side cells the same height when copy wraps unevenly.
+            Grid(horizontalSpacing: 10, verticalSpacing: 0) {
+                GridRow(alignment: .top) {
+                    detailCompareCell(kind: title, text: left, tint: hostBlue)
+                    detailCompareCell(kind: title, text: right, tint: challengerRed)
+                }
+            }
+        }
+    }
+
+    private func detailCompareCell(kind: String, text: String, tint: Color) -> some View {
+        Group {
+            if kind == "Weather" {
+                Text(text)
+                    .font(.system(size: 12, weight: .semibold))
+                    .foregroundStyle(WorkbenchTheme.ink)
+                    .multilineTextAlignment(.center)
+                    .fixedSize(horizontal: false, vertical: true)
+            } else {
+                HStack(spacing: 12) {
+                    sessionDetailIcons(kind: kind, text: text, tint: tint)
+                }
+            }
+        }
+        .padding(.horizontal, 10)
+        .padding(.vertical, 12)
+        .frame(minHeight: 54)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .center)
+        .background(tint.opacity(0.08))
+        .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("\(kind): \(text)")
+    }
+
+    @ViewBuilder
+    private func sessionDetailIcons(kind: String, text: String, tint: Color) -> some View {
+        switch kind {
+        case "Method":
+            let methods = methodOptions(for: text)
+            if methods.isEmpty {
+                WorkbenchIcon(icon: .method, size: 26, color: tint)
+            } else {
+                ForEach(methods) { method in
+                    Image(method.assetName)
+                        .resizable()
+                        .scaledToFit()
+                        .frame(width: 28, height: 28)
+                }
+            }
+        case "Bait":
+            let baits = baitCategories(for: text)
+            if baits.isEmpty {
+                WorkbenchIcon(icon: .lure, size: 25, color: tint)
+            } else {
+                ForEach(baits) { bait in
+                    BaitCategoryIcon(category: bait, size: 25, color: tint)
+                }
+            }
+        default:
+            EmptyView()
+        }
+    }
+
+    private func methodOptions(for text: String) -> [FishingMethodOption] {
+        text.split(separator: ",")
+            .compactMap { FishingMethodOption.option(named: String($0)) }
+    }
+
+    private func baitCategories(for text: String) -> [BaitCategory] {
+        var values: [BaitCategory] = []
+        for token in text.split(separator: ",") {
+            let lowered = token.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+            let category = BaitCategory.allCases.first {
+                lowered.contains($0.title.lowercased())
+                    || lowered.contains($0.rawValue.replacingOccurrences(of: "_", with: " "))
+            } ?? {
+                if lowered.contains("soft plastic") { return BaitCategory.artificialLures }
+                if lowered.contains("lure") { return BaitCategory.artificialLures }
+                return nil
+            }()
+            if let category, !values.contains(category) {
+                values.append(category)
+            }
+        }
+        return values
     }
 
     private var privacyNote: some View {

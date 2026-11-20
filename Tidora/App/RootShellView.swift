@@ -23,6 +23,34 @@ struct RootShellView: View {
                 composition.openChallengeInWorkbench(challengeID: challengeID)
                 selectedTab = 0
             }
+            composition.challengesViewModel.onPresentChallengeOutcome = { _ in
+                selectedTab = 1
+            }
+            composition.workbenchViewModel.onPollLiveChallenge = { challengeID in
+                await composition.challengesViewModel.fetchChallengeSnapshot(id: challengeID)
+            }
+            composition.workbenchViewModel.onChallengeTripSettled = { challengeID, trip, mode in
+                Task { @MainActor in
+                    do {
+                        try await composition.cloudSync.syncNow()
+                    } catch {
+                        // Settle still runs with client-side score payload if upload lags.
+                    }
+                    switch mode {
+                    case .earlySettle:
+                        _ = await composition.challengesViewModel.earlySettleFromTrip(
+                            challengeID: challengeID,
+                            trip: trip
+                        )
+                    case .normalSubmit:
+                        await composition.challengesViewModel.settleAfterTripCompleted(
+                            challengeID: challengeID,
+                            trip: trip
+                        )
+                    }
+                    selectedTab = 1
+                }
+            }
         }
     }
 

@@ -2,9 +2,23 @@ import SwiftUI
 import UIKit
 
 extension View {
-    /// Animates the root tab bar with push/pop and interactive swipe transitions.
+    /// Hides the root tab bar while this view is visible.
+    /// Prefer calling with `true` only on pushed sub-pages; avoid forcing `false`
+    /// from a root that stays mounted under a NavigationStack (it fights children).
     func hidesTabBar(_ hidden: Bool) -> some View {
-        background(TabBarVisibilityController(hidden: hidden))
+        modifier(TabBarHiddenModifier(hidden: hidden))
+    }
+}
+
+private struct TabBarHiddenModifier: ViewModifier {
+    let hidden: Bool
+
+    func body(content: Content) -> some View {
+        if hidden {
+            content.background(TabBarVisibilityController(hidden: true))
+        } else {
+            content
+        }
     }
 }
 
@@ -58,29 +72,40 @@ private struct TabBarVisibilityController: UIViewControllerRepresentable {
         }
 
         func setDesiredHidden(_ hidden: Bool) {
-            guard desiredHidden != hidden || appliedHidden == nil else { return }
             desiredHidden = hidden
             guard viewIfLoaded?.window != nil else { return }
             apply(hidden: hidden, animated: true)
         }
 
+        private func resolveTabBarController() -> UITabBarController? {
+            if let tabBarController { return tabBarController }
+
+            // Parent chain only: views inside a modal cover must not touch the tab bar beneath.
+            var current: UIViewController? = parent
+            while let vc = current {
+                if let tab = vc as? UITabBarController { return tab }
+                if let tab = vc.tabBarController { return tab }
+                current = vc.parent
+            }
+            return nil
+        }
+
         private func apply(hidden: Bool, animated: Bool) {
-            guard let tabBarController else { return }
+            guard let tabBarController = resolveTabBarController() else { return }
             let tabBar = tabBarController.tabBar
-            guard appliedHidden != hidden || tabBar.isHidden != hidden else {
+            guard appliedHidden != hidden || tabBar.isHidden != hidden || (hidden && tabBar.alpha > 0.01) else {
                 tabBar.isUserInteractionEnabled = !hidden
                 return
             }
 
-            let distance = tabBar.bounds.height
+            let distance = max(tabBar.bounds.height, 49)
                 + tabBarController.view.safeAreaInsets.bottom
-                + 8
+                + 12
             let offscreen = CGAffineTransform(translationX: 0, y: distance)
 
             tabBar.layer.removeAllAnimations()
-            // Keep interaction off while hidden/animating away so it cannot steal taps
-            // from bottom content (e.g. Log Out / Delete on Account).
             tabBar.isUserInteractionEnabled = !hidden
+            // Keep the view in hierarchy while animating out so transform works.
             tabBar.isHidden = false
 
             if !hidden, appliedHidden == true {
@@ -104,9 +129,9 @@ private struct TabBarVisibilityController: UIViewControllerRepresentable {
                 })
             } else if animated {
                 UIView.animate(
-                    withDuration: 0.4,
+                    withDuration: 0.32,
                     delay: 0,
-                    usingSpringWithDamping: 0.9,
+                    usingSpringWithDamping: 0.92,
                     initialSpringVelocity: 0,
                     options: [.beginFromCurrentState, .allowUserInteraction],
                     animations: updates,
@@ -121,7 +146,8 @@ private struct TabBarVisibilityController: UIViewControllerRepresentable {
         }
 
         private func finalize(hidden: Bool) {
-            guard let tabBar = tabBarController?.tabBar else { return }
+            guard let tabBarController = resolveTabBarController() else { return }
+            let tabBar = tabBarController.tabBar
             appliedHidden = hidden
             tabBar.isHidden = hidden
             tabBar.isUserInteractionEnabled = !hidden

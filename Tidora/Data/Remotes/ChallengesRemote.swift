@@ -8,6 +8,13 @@ struct ChallengeSingleDTO: Decodable {
     var challenge: FishingChallenge
 }
 
+struct ChallengeCatchesDTO: Decodable {
+    var participantID: String
+    var displayName: String
+    var tripID: String?
+    var catches: [ChallengeCatchItem]
+}
+
 struct ChallengeCreateBody: Encodable {
     var name: String
     var hostDisplayName: String
@@ -20,6 +27,8 @@ struct ChallengeCreateBody: Encodable {
     var speciesNames: [String]
     var requiresCatchPhoto: Bool
     var requiresMeasurePhoto: Bool
+    var requiredMethodName: String?
+    var requiredBaitCategoryID: String?
     var submitGraceHours: Int
     var winRule: String
 }
@@ -45,6 +54,9 @@ struct ChallengeSubmitBody: Encodable {
     var longestCatchCm: Double?
     var effectiveFishingSeconds: Double?
     var catchesPerHour: Double?
+    var methodSummary: String?
+    var baitSummary: String?
+    var weatherSummary: String?
 }
 
 final class ChallengesRemote {
@@ -75,6 +87,21 @@ final class ChallengesRemote {
         return envelope.data.challenge
     }
 
+    func fetchCatches(challengeID: String, participantUserID: String) async throws -> ChallengeCatchesPayload {
+        let endpoint = APIEndpoint(
+            path: "/api/challenges/\(challengeID)/participants/\(participantUserID)/catches",
+            method: .get
+        )
+        let envelope = try await apiClient.send(endpoint, as: APIEnvelope<ChallengeCatchesDTO>.self)
+        let data = envelope.data
+        return ChallengeCatchesPayload(
+            participantID: data.participantID,
+            displayName: data.displayName,
+            tripID: data.tripID,
+            catches: data.catches
+        )
+    }
+
     func create(_ payload: ChallengeCreatePayload) async throws -> FishingChallenge {
         let body = try encoder.encode(
             ChallengeCreateBody(
@@ -89,6 +116,8 @@ final class ChallengesRemote {
                 speciesNames: payload.speciesNames,
                 requiresCatchPhoto: payload.requiresCatchPhoto,
                 requiresMeasurePhoto: payload.requiresMeasurePhoto,
+                requiredMethodName: payload.requiredMethodName,
+                requiredBaitCategoryID: payload.requiredBaitCategoryID,
                 submitGraceHours: payload.submitGraceHours,
                 winRule: ChallengeWinRule.mostCatches.rawValue
             )
@@ -155,11 +184,37 @@ final class ChallengesRemote {
                 recordedCatchCount: payload.recordedCatchCount,
                 longestCatchCm: payload.longestCatchCm,
                 effectiveFishingSeconds: payload.effectiveFishingSeconds,
-                catchesPerHour: payload.catchesPerHour
+                catchesPerHour: payload.catchesPerHour,
+                methodSummary: payload.methodSummary,
+                baitSummary: payload.baitSummary,
+                weatherSummary: payload.weatherSummary
             )
         )
         let endpoint = APIEndpoint(
             path: "/api/challenges/\(challengeID)/submit",
+            method: .post,
+            body: body
+        )
+        let envelope = try await apiClient.send(endpoint, as: APIEnvelope<ChallengeSingleDTO>.self)
+        return envelope.data.challenge
+    }
+
+    func earlySettle(challengeID: String, payload: ChallengeSubmitPayload) async throws -> FishingChallenge {
+        let body = try encoder.encode(
+            ChallengeSubmitBody(
+                confirmEmpty: payload.confirmEmpty,
+                tripID: payload.tripID,
+                recordedCatchCount: payload.recordedCatchCount,
+                longestCatchCm: payload.longestCatchCm,
+                effectiveFishingSeconds: payload.effectiveFishingSeconds,
+                catchesPerHour: payload.catchesPerHour,
+                methodSummary: payload.methodSummary,
+                baitSummary: payload.baitSummary,
+                weatherSummary: payload.weatherSummary
+            )
+        )
+        let endpoint = APIEndpoint(
+            path: "/api/challenges/\(challengeID)/early-settle",
             method: .post,
             body: body
         )

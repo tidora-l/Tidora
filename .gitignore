@@ -11,10 +11,8 @@ xcuserdata/
 # CocoaPods
 Pods/
 
-# UniMP official zip (extract Core into Vendor/UniMPSDK; keep zip out of git)
-Vendor/*.zip
-Vendor/UniMPSDK_iOS@*/
-Vendor/__MACOSX/
+# UniMP SDK vendor tree — keep local only; restore with Vendor/UniMPSDK/fetch_official_5.24.sh
+Vendor/
 
 # macOS
 .DS_Store

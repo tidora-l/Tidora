@@ -86,6 +86,12 @@ final class RemoteChallengesStore: ChallengesPort {
         return challenge
     }
 
+    func earlySettle(challengeID: String, payload: ChallengeSubmitPayload) async throws -> FishingChallenge {
+        let challenge = try await remote.earlySettle(challengeID: challengeID, payload: payload)
+        remember(challenge)
+        return challenge
+    }
+
     func cancelChallenge(id: String) async throws -> FishingChallenge {
         let challenge = try await remote.cancel(challengeID: id)
         remember(challenge)
@@ -111,6 +117,10 @@ final class RemoteChallengesStore: ChallengesPort {
         let challenge = try await remote.fetchChallenge(id: id)
         remember(challenge)
         return challenge
+    }
+
+    func fetchCatches(challengeID: String, participantUserID: String) async throws -> ChallengeCatchesPayload {
+        try await remote.fetchCatches(challengeID: challengeID, participantUserID: participantUserID)
     }
 
     func cachedChallenge(id: String) -> FishingChallenge? {

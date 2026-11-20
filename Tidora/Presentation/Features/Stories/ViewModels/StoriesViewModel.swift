@@ -32,7 +32,7 @@ final class StoriesViewModel {
             stories = try storiesStore.loadStories().sorted { $0.createdAt > $1.createdAt }
             errorMessage = nil
         } catch {
-            errorMessage = error.localizedDescription
+            if !NetworkError.isCancellation(error) { errorMessage = error.localizedDescription }
         }
     }
 
@@ -61,7 +61,7 @@ final class StoriesViewModel {
             refresh()
             return true
         } catch {
-            errorMessage = error.localizedDescription
+            if !NetworkError.isCancellation(error) { errorMessage = error.localizedDescription }
             return false
         }
     }
@@ -71,7 +71,7 @@ final class StoriesViewModel {
             try storiesStore.deleteStory(id: story.id)
             refresh()
         } catch {
-            errorMessage = error.localizedDescription
+            if !NetworkError.isCancellation(error) { errorMessage = error.localizedDescription }
         }
     }
 }

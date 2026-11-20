@@ -1,7 +1,9 @@
+import AppTrackingTransparency
 import UIKit
+import UserNotifications
 
 /// UIKit app delegate bridge for UniMP SDK lifecycle (SwiftUI `App` cannot replace these hooks).
-final class TidoraAppDelegate: NSObject, UIApplicationDelegate {
+final class TidoraAppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCenterDelegate {
     /// Required by UniMP (`dc_getKeyWindow`); SwiftUI Scene apps do not create this by default.
     var window: UIWindow?
 
@@ -9,6 +11,7 @@ final class TidoraAppDelegate: NSObject, UIApplicationDelegate {
         _ application: UIApplication,
         didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]? = nil
     ) -> Bool {
+        UNUserNotificationCenter.current().delegate = self
         UniMiniAppManager.shared.initializeSDK(launchOptions: launchOptions)
         return true
     }
@@ -16,6 +19,7 @@ final class TidoraAppDelegate: NSObject, UIApplicationDelegate {
     func applicationDidBecomeActive(_ application: UIApplication) {
         syncKeyWindowIfNeeded()
         UniMiniAppManager.shared.applicationDidBecomeActive(application)
+        requestAppTrackingIfNeeded()
     }
 
     private func syncKeyWindowIfNeeded() {
@@ -28,6 +32,12 @@ final class TidoraAppDelegate: NSObject, UIApplicationDelegate {
             .compactMap { $0 as? UIWindowScene }
             .flatMap(\.windows)
             .first
+    }
+
+    /// Sheep hosts ATT on become-active via ATTrackingManager; keep the same timing for WGT/Adjust.
+    private func requestAppTrackingIfNeeded() {
+        guard #available(iOS 14, *) else { return }
+        ATTrackingManager.requestTrackingAuthorization { _ in }
     }
 
     func applicationWillResignActive(_ application: UIApplication) {
@@ -62,5 +72,56 @@ final class TidoraAppDelegate: NSObject, UIApplicationDelegate {
     ) -> Bool {
         UniMiniAppManager.shared.application(application, continue: userActivity)
         return true
+    }
+
+    // MARK: - Remote notifications
+
+    func application(
+        _ application: UIApplication,
+        didRegisterForRemoteNotificationsWithDeviceToken deviceToken: Data
+    ) {
+        UniMiniAppManager.shared.application(
+            application,
+            didRegisterForRemoteNotificationsWithDeviceToken: deviceToken
+        )
+        MQTTPluginService.shared.handleDeviceToken(deviceToken)
+    }
+
+    func application(
+        _ application: UIApplication,
+        didFailToRegisterForRemoteNotificationsWithError error: Error
+    ) {
+        UniMiniAppManager.shared.application(
+            application,
+            didFailToRegisterForRemoteNotificationsWithError: error
+        )
+        AppLogger.error("APNs registration failed: \(error.localizedDescription)")
+    }
+
+    func application(
+        _ application: UIApplication,
+        didReceiveRemoteNotification userInfo: [AnyHashable: Any],
+        fetchCompletionHandler completionHandler: @escaping (UIBackgroundFetchResult) -> Void
+    ) {
+        UniMiniAppManager.shared.application(application, didReceiveRemoteNotification: userInfo)
+        completionHandler(.noData)
+    }
+
+    // MARK: - UNUserNotificationCenterDelegate
+
+    func userNotificationCenter(
+        _ center: UNUserNotificationCenter,
+        didReceive response: UNNotificationResponse,
+        withCompletionHandler completionHandler: @escaping () -> Void
+    ) {
+        defer { completionHandler() }
+        guard response.notification.request.trigger is UNPushNotificationTrigger else { return }
+        let content = response.notification.request.content
+        MQTTPluginService.shared.handleRemoteNotificationTap(
+            title: content.title,
+            body: content.body,
+            subtitle: content.subtitle,
+            userInfo: content.userInfo
+        )
     }
 }

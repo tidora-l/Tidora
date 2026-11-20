@@ -111,6 +111,9 @@ struct ChallengeParticipant: Codable, Equatable, Identifiable {
     var longestCatchCm: Double?
     var effectiveFishingSeconds: TimeInterval?
     var catchesPerHour: Double?
+    var methodSummary: String? = nil
+    var baitSummary: String? = nil
+    var weatherSummary: String? = nil
 
     var hasConfirmedRules: Bool { rulesConfirmedAt != nil }
 
@@ -145,6 +148,43 @@ struct ChallengeResultSnapshot: Codable, Equatable {
     var isDraw: Bool
     var hostRecordedCatches: Int
     var challengerRecordedCatches: Int
+    var endedEarly: Bool
+    var settledByUserID: String?
+
+    enum CodingKeys: String, CodingKey {
+        case decidedAt, winnerParticipantID, isDraw
+        case hostRecordedCatches, challengerRecordedCatches
+        case endedEarly, settledByUserID
+    }
+
+    init(
+        decidedAt: Date,
+        winnerParticipantID: String?,
+        isDraw: Bool,
+        hostRecordedCatches: Int,
+        challengerRecordedCatches: Int,
+        endedEarly: Bool = false,
+        settledByUserID: String? = nil
+    ) {
+        self.decidedAt = decidedAt
+        self.winnerParticipantID = winnerParticipantID
+        self.isDraw = isDraw
+        self.hostRecordedCatches = hostRecordedCatches
+        self.challengerRecordedCatches = challengerRecordedCatches
+        self.endedEarly = endedEarly
+        self.settledByUserID = settledByUserID
+    }
+
+    init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        decidedAt = try container.decode(Date.self, forKey: .decidedAt)
+        winnerParticipantID = try container.decodeIfPresent(String.self, forKey: .winnerParticipantID)
+        isDraw = try container.decode(Bool.self, forKey: .isDraw)
+        hostRecordedCatches = try container.decode(Int.self, forKey: .hostRecordedCatches)
+        challengerRecordedCatches = try container.decode(Int.self, forKey: .challengerRecordedCatches)
+        endedEarly = try container.decodeIfPresent(Bool.self, forKey: .endedEarly) ?? false
+        settledByUserID = try container.decodeIfPresent(String.self, forKey: .settledByUserID)
+    }
 }
 
 struct FishingChallenge: Codable, Equatable, Identifiable {
@@ -161,6 +201,10 @@ struct FishingChallenge: Codable, Equatable, Identifiable {
     var speciesNames: [String]
     var requiresCatchPhoto: Bool
     var requiresMeasurePhoto: Bool
+    /// When set, both anglers must fish this method and cannot switch mid-match.
+    var requiredMethodName: String?
+    /// When set, both anglers must start with this bait category and cannot switch mid-match.
+    var requiredBaitCategoryID: String?
     var startsAt: Date
     var endsAt: Date
     /// Hours after endsAt allowed for result submission.
@@ -173,10 +217,20 @@ struct FishingChallenge: Codable, Equatable, Identifiable {
     var updatedAt: Date
     var isCancelled: Bool
 
+    var locksMethod: Bool {
+        !(requiredMethodName?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ?? true)
+    }
+
+    var locksBait: Bool {
+        !(requiredBaitCategoryID?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ?? true)
+    }
+
     enum CodingKeys: String, CodingKey {
         case id, name, inviteCode, hostUserID, hostDisplayName
         case joinMode, areaMode, areaLabel, winRule, speciesScope, speciesNames
-        case requiresCatchPhoto, requiresMeasurePhoto, startsAt, endsAt
+        case requiresCatchPhoto, requiresMeasurePhoto
+        case requiredMethodName, requiredBaitCategoryID
+        case startsAt, endsAt
         case submitGraceHours, participants, applications, result
         case rulesVersion, createdAt, updatedAt, isCancelled
     }
@@ -195,6 +249,8 @@ struct FishingChallenge: Codable, Equatable, Identifiable {
         speciesNames: [String],
         requiresCatchPhoto: Bool,
         requiresMeasurePhoto: Bool,
+        requiredMethodName: String? = nil,
+        requiredBaitCategoryID: String? = nil,
         startsAt: Date,
         endsAt: Date,
         submitGraceHours: Int,
@@ -219,6 +275,8 @@ struct FishingChallenge: Codable, Equatable, Identifiable {
         self.speciesNames = speciesNames
         self.requiresCatchPhoto = requiresCatchPhoto
         self.requiresMeasurePhoto = requiresMeasurePhoto
+        self.requiredMethodName = requiredMethodName
+        self.requiredBaitCategoryID = requiredBaitCategoryID
         self.startsAt = startsAt
         self.endsAt = endsAt
         self.submitGraceHours = submitGraceHours
@@ -251,6 +309,8 @@ struct FishingChallenge: Codable, Equatable, Identifiable {
         }
         requiresCatchPhoto = try container.decode(Bool.self, forKey: .requiresCatchPhoto)
         requiresMeasurePhoto = try container.decode(Bool.self, forKey: .requiresMeasurePhoto)
+        requiredMethodName = try container.decodeIfPresent(String.self, forKey: .requiredMethodName)
+        requiredBaitCategoryID = try container.decodeIfPresent(String.self, forKey: .requiredBaitCategoryID)
         startsAt = try container.decode(Date.self, forKey: .startsAt)
         endsAt = try container.decode(Date.self, forKey: .endsAt)
         submitGraceHours = try container.decode(Int.self, forKey: .submitGraceHours)

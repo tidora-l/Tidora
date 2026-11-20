@@ -47,6 +47,7 @@ private struct ReportBody: Encodable {
     var userID: String
     var reason: String
     var details: String?
+    var alsoBlock: Bool?
 }
 
 private struct MessageBody: Encodable {
@@ -135,9 +136,19 @@ final class SocialRemote {
         return envelope.data.blocks
     }
 
-    func report(userID: String, reason: String, details: String?) async throws {
+    func report(
+        userID: String,
+        reason: String,
+        details: String?,
+        alsoBlock: Bool = true
+    ) async throws {
         let body = try encoder.encode(
-            ReportBody(userID: userID, reason: reason, details: details)
+            ReportBody(
+                userID: userID,
+                reason: reason,
+                details: details,
+                alsoBlock: alsoBlock
+            )
         )
         let endpoint = APIEndpoint(path: "/api/social/reports", method: .post, body: body)
         _ = try await apiClient.send(endpoint, as: APIEnvelope<SocialReportDTO>.self)

@@ -13,6 +13,10 @@ struct ChallengeCreateDraft: Equatable {
     var isOtherSpecies: Bool = false
     var customSpeciesName: String = ""
     var requiresCatchPhoto: Bool = false
+    var locksMethod: Bool = false
+    var requiredMethodName: String? = nil
+    var locksBait: Bool = false
+    var requiredBaitCategoryID: String? = nil
 
     var selectedSpeciesDisplayName: String {
         if isOtherSpecies {
@@ -51,7 +55,12 @@ final class ChallengesViewModel {
     /// Bound challenge for Workbench trips.
     private(set) var activeWorkbenchChallengeID: String?
 
+    /// Completed match waiting for the success/fail confirmation sheet.
+    var pendingOutcomeChallengeID: String?
+
     var onOpenWorkbench: ((String) -> Void)?
+    /// Switch to Challenges tab when an outcome sheet should appear.
+    var onPresentChallengeOutcome: ((String) -> Void)?
 
     private let challengesStore: ChallengesPort
     private let tripStore: TripSessionPort
@@ -59,6 +68,7 @@ final class ChallengesViewModel {
     private let preferences: PreferencesStore
     private let socialRemote: SocialRemote?
     private let localAvatarFile = "angler_avatar.jpg"
+    private let shownOutcomeIDsKey = "challenge.shownOutcomeIDs"
 
     init(
         challengesStore: ChallengesPort,
@@ -107,6 +117,19 @@ final class ChallengesViewModel {
                     })
             }
             .sorted(by: challengeSort)
+    }
+
+    /// Only normally finished matchups (with a settled result) appear in PK logs.
+    var completedChallengeRecords: [FishingChallenge] {
+        myChallenges.filter { challenge in
+            challenge.result != nil && challenge.lifecycleStatus() == .completed
+        }
+    }
+
+    var pendingOutcomeChallenge: FishingChallenge? {
+        guard let pendingOutcomeChallengeID else { return nil }
+        return challenges.first { $0.id == pendingOutcomeChallengeID }
+            ?? challengesStore.cachedChallenge(id: pendingOutcomeChallengeID)
     }
 
     /// The single in-progress challenge for this user (create/join are blocked while present).
@@ -173,6 +196,11 @@ final class ChallengesViewModel {
         localAvatarImage = image
     }
 
+    private func presentError(_ error: Error) {
+        guard !NetworkError.isCancellation(error) else { return }
+        errorMessage = (error as? LocalizedError)?.errorDescription ?? error.localizedDescription
+    }
+
     func refresh() async {
         guard requireAuth() else { return }
         isBusy = true
@@ -182,12 +210,13 @@ final class ChallengesViewModel {
             challenges = try await challengesStore.refreshLists()
             errorMessage = nil
             reconcileWorkbenchBinding()
+            queueUnseenOutcomesIfNeeded()
         } catch {
             if challenges.isEmpty {
                 challenges = challengesStore.cachedList()
                 reconcileWorkbenchBinding()
             }
-            errorMessage = error.localizedDescription
+            presentError(error)
         }
     }
 
@@ -233,6 +262,21 @@ final class ChallengesViewModel {
             speciesNames = []
         }
 
+        if createDraft.locksMethod {
+            let method = createDraft.requiredMethodName?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+            guard !method.isEmpty else {
+                errorMessage = "Choose the required fishing method, or leave method unlocked."
+                return nil
+            }
+        }
+        if createDraft.locksBait {
+            guard let baitID = createDraft.requiredBaitCategoryID,
+                  BaitCategory(rawValue: baitID) != nil else {
+                errorMessage = "Choose the required bait, or leave bait unlocked."
+                return nil
+            }
+        }
+
         isBusy = true
         defer { isBusy = false }
         do {
@@ -250,6 +294,12 @@ final class ChallengesViewModel {
                     speciesNames: speciesNames,
                     requiresCatchPhoto: createDraft.requiresCatchPhoto,
                     requiresMeasurePhoto: false,
+                    requiredMethodName: createDraft.locksMethod
+                        ? createDraft.requiredMethodName?.trimmingCharacters(in: .whitespacesAndNewlines)
+                        : nil,
+                    requiredBaitCategoryID: createDraft.locksBait
+                        ? createDraft.requiredBaitCategoryID
+                        : nil,
                     submitGraceHours: ChallengeDraftDefaults.submitGraceHours
                 )
             )
@@ -258,7 +308,7 @@ final class ChallengesViewModel {
             toastMessage = "Challenge created"
             return challenge
         } catch {
-            errorMessage = error.localizedDescription
+            presentError(error)
             return nil
         }
     }
@@ -289,7 +339,7 @@ final class ChallengesViewModel {
             toastMessage = "Joined challenge"
             return challenge
         } catch {
-            errorMessage = error.localizedDescription
+            presentError(error)
             return nil
         }
     }
@@ -311,7 +361,7 @@ final class ChallengesViewModel {
             await refresh()
             toastMessage = "Application sent"
         } catch {
-            errorMessage = error.localizedDescription
+            presentError(error)
         }
     }
 
@@ -327,7 +377,7 @@ final class ChallengesViewModel {
             await refresh()
             toastMessage = "Applicant accepted"
         } catch {
-            errorMessage = error.localizedDescription
+            presentError(error)
         }
     }
 
@@ -342,7 +392,7 @@ final class ChallengesViewModel {
             )
             await refresh()
         } catch {
-            errorMessage = error.localizedDescription
+            presentError(error)
         }
     }
 
@@ -355,7 +405,7 @@ final class ChallengesViewModel {
             await refresh()
             toastMessage = "Rules confirmed"
         } catch {
-            errorMessage = error.localizedDescription
+            presentError(error)
         }
     }
 
@@ -371,7 +421,7 @@ final class ChallengesViewModel {
             await refresh()
             toastMessage = "Challenge cancelled"
         } catch {
-            errorMessage = error.localizedDescription
+            presentError(error)
         }
     }
 
@@ -387,7 +437,7 @@ final class ChallengesViewModel {
             await refresh()
             toastMessage = "Left challenge"
         } catch {
-            errorMessage = error.localizedDescription
+            presentError(error)
         }
     }
 
@@ -400,7 +450,7 @@ final class ChallengesViewModel {
             await refresh()
             toastMessage = "Participant removed"
         } catch {
-            errorMessage = error.localizedDescription
+            presentError(error)
         }
     }
 
@@ -416,11 +466,49 @@ final class ChallengesViewModel {
             _ = try await socialRemote.block(userID: userID)
             toastMessage = "User blocked"
         } catch {
-            errorMessage = error.localizedDescription
+            presentError(error)
         }
     }
 
-    func reportUser(userID: String, reason: String) async {
+    /// Blocks an angler and, when allowed, removes them from the current matchup.
+    @discardableResult
+    func blockUserInMatchup(
+        userID: String,
+        challengeID: String,
+        removeFromMatchup: Bool
+    ) async -> Bool {
+        guard requireAuth() else { return false }
+        guard let socialRemote else {
+            errorMessage = "Social actions are unavailable."
+            return false
+        }
+        isBusy = true
+        defer { isBusy = false }
+        do {
+            _ = try await socialRemote.block(userID: userID)
+            if removeFromMatchup {
+                do {
+                    _ = try await challengesStore.kickParticipant(
+                        challengeID: challengeID,
+                        userID: userID
+                    )
+                    await refresh()
+                    toastMessage = "Blocked and removed from matchup"
+                } catch {
+                    await refresh()
+                    toastMessage = "User blocked"
+                }
+            } else {
+                toastMessage = "User blocked"
+            }
+            return true
+        } catch {
+            presentError(error)
+            return false
+        }
+    }
+
+    func reportUser(userID: String, reason: String, alsoBlock: Bool = true) async {
         guard requireAuth() else { return }
         guard let socialRemote else {
             errorMessage = "Social actions are unavailable."
@@ -429,10 +517,15 @@ final class ChallengesViewModel {
         isBusy = true
         defer { isBusy = false }
         do {
-            try await socialRemote.report(userID: userID, reason: reason, details: nil)
+            try await socialRemote.report(
+                userID: userID,
+                reason: reason,
+                details: nil,
+                alsoBlock: alsoBlock
+            )
             reportAcceptedMessage = ReportFeedback.acceptedMessage
         } catch {
-            errorMessage = error.localizedDescription
+            presentError(error)
         }
     }
 
@@ -464,10 +557,7 @@ final class ChallengesViewModel {
             return
         }
 
-        let linkedTrip = try? tripStore.loadCompletedTrips()
-            .filter { $0.challengeID == challengeID }
-            .sorted { $0.startedAt > $1.startedAt }
-            .first
+        let linkedTrip = linkedTrip(for: challengeID)
 
         if linkedTrip == nil, !confirmEmpty {
             errorMessage = "No linked trip found. Confirm a zero score, or fish this challenge from Workbench first."
@@ -508,14 +598,135 @@ final class ChallengesViewModel {
                     recordedCatchCount: built.recordedCatchCount,
                     longestCatchCm: built.longestCatchCm,
                     effectiveFishingSeconds: built.effectiveFishingSeconds,
-                    catchesPerHour: built.catchesPerHour
+                    catchesPerHour: built.catchesPerHour,
+                    methodSummary: built.methodSummary,
+                    baitSummary: built.baitSummary,
+                    weatherSummary: built.weatherSummary
                 )
             )
-            await refresh()
-            toastMessage = updated.result == nil ? "Results submitted — waiting on opponent" : "Results are in"
+            upsertLocal(updated)
+            if updated.result != nil {
+                queueOutcome(for: updated, present: true)
+            } else {
+                toastMessage = "Results submitted — waiting on opponent"
+            }
         } catch {
-            errorMessage = error.localizedDescription
+            presentError(error)
         }
+    }
+
+    /// Settles a live match early from Workbench (either angler).
+    @discardableResult
+    func earlySettleFromTrip(challengeID: String, trip: TripSession?) async -> FishingChallenge? {
+        guard requireAuth() else { return nil }
+        guard let challenge = challenges.first(where: { $0.id == challengeID })
+            ?? challengesStore.cachedChallenge(id: challengeID) else { return nil }
+
+        let participant = challenge.participant(userID: currentUserID)
+            ?? ChallengeParticipant(
+                id: currentUserID,
+                displayName: currentDisplayName,
+                role: .challenger,
+                joinedAt: Date(),
+                rulesConfirmedAt: nil,
+                tripID: nil,
+                submissionState: .notSubmitted,
+                submittedAt: nil,
+                recordedCatchCount: nil,
+                longestCatchCm: nil,
+                effectiveFishingSeconds: nil,
+                catchesPerHour: nil
+            )
+
+        let built = ChallengeScoring.buildSubmission(
+            participant: participant,
+            trip: trip,
+            challenge: challenge,
+            confirmEmpty: trip == nil
+        )
+
+        isBusy = true
+        defer { isBusy = false }
+        do {
+            let updated = try await challengesStore.earlySettle(
+                challengeID: challengeID,
+                payload: ChallengeSubmitPayload(
+                    confirmEmpty: trip == nil,
+                    tripID: built.tripID,
+                    recordedCatchCount: built.recordedCatchCount,
+                    longestCatchCm: built.longestCatchCm,
+                    effectiveFishingSeconds: built.effectiveFishingSeconds,
+                    catchesPerHour: built.catchesPerHour,
+                    methodSummary: built.methodSummary,
+                    baitSummary: built.baitSummary,
+                    weatherSummary: built.weatherSummary
+                )
+            )
+            if activeWorkbenchChallengeID == challengeID {
+                clearWorkbenchBinding()
+            }
+            upsertLocal(updated)
+            queueOutcome(for: updated, present: true)
+            return updated
+        } catch {
+            presentError(error)
+            return nil
+        }
+    }
+
+    /// Called after a challenge-linked trip is saved when the window ended normally.
+    func settleAfterTripCompleted(challengeID: String, trip: TripSession) async {
+        guard requireAuth() else { return }
+        if let cached = challengesStore.cachedChallenge(id: challengeID) ?? challenges.first(where: { $0.id == challengeID }),
+           cached.result != nil {
+            queueOutcome(for: cached, present: true)
+            return
+        }
+        await submitResults(challengeID: challengeID, confirmEmpty: false)
+        // If submit failed because window logic raced, try refresh + outcome.
+        if pendingOutcomeChallengeID == nil {
+            await refresh()
+            if let finished = challenges.first(where: { $0.id == challengeID }), finished.result != nil {
+                queueOutcome(for: finished, present: true)
+            }
+        }
+    }
+
+    func fetchChallengeSnapshot(id: String) async -> FishingChallenge? {
+        do {
+            let challenge = try await challengesStore.fetchChallenge(id: id)
+            upsertLocal(challenge)
+            // Do not present the outcome sheet here — Workbench may still need to save the trip log.
+            return challenge
+        } catch {
+            return challengesStore.cachedChallenge(id: id) ?? challenges.first { $0.id == id }
+        }
+    }
+
+    func fetchCatches(challengeID: String, participantUserID: String) async -> ChallengeCatchesPayload? {
+        do {
+            return try await challengesStore.fetchCatches(
+                challengeID: challengeID,
+                participantUserID: participantUserID
+            )
+        } catch {
+            presentError(error)
+            return nil
+        }
+    }
+
+    func acknowledgeOutcome() -> String? {
+        guard let id = pendingOutcomeChallengeID else { return nil }
+        markOutcomeShown(id)
+        pendingOutcomeChallengeID = nil
+        return id
+    }
+
+    func dismissOutcomeWithoutOpening() {
+        if let id = pendingOutcomeChallengeID {
+            markOutcomeShown(id)
+        }
+        pendingOutcomeChallengeID = nil
     }
 
     func linkedTrip(for challengeID: String) -> TripSession? {
@@ -550,6 +761,52 @@ final class ChallengesViewModel {
         if challenges.contains(where: { $0.id == activeWorkbenchChallengeID }) == false {
             self.activeWorkbenchChallengeID = nil
         }
+    }
+
+    private func upsertLocal(_ challenge: FishingChallenge) {
+        if let index = challenges.firstIndex(where: { $0.id == challenge.id }) {
+            challenges[index] = challenge
+        } else {
+            challenges.insert(challenge, at: 0)
+        }
+        reconcileWorkbenchBinding()
+    }
+
+    private func queueUnseenOutcomesIfNeeded() {
+        let uid = currentUserID
+        guard !uid.isEmpty else { return }
+        let unseen = completedChallengeRecords.first { challenge in
+            !hasShownOutcome(challenge.id)
+        }
+        guard let unseen else { return }
+        queueOutcome(for: unseen, present: pendingOutcomeChallengeID == nil)
+    }
+
+    private func queueOutcome(for challenge: FishingChallenge, present: Bool) {
+        guard challenge.result != nil else { return }
+        guard !hasShownOutcome(challenge.id) else { return }
+        pendingOutcomeChallengeID = challenge.id
+        if present {
+            onPresentChallengeOutcome?(challenge.id)
+        }
+    }
+
+    private func hasShownOutcome(_ challengeID: String) -> Bool {
+        shownOutcomeIDs().contains(challengeID)
+    }
+
+    private func markOutcomeShown(_ challengeID: String) {
+        var ids = shownOutcomeIDs()
+        guard !ids.contains(challengeID) else { return }
+        ids.append(challengeID)
+        preferences.setString(ids.joined(separator: ","), forKey: shownOutcomeIDsKey)
+    }
+
+    private func shownOutcomeIDs() -> [String] {
+        guard let raw = preferences.string(forKey: shownOutcomeIDsKey), !raw.isEmpty else {
+            return []
+        }
+        return raw.split(separator: ",").map(String.init)
     }
 
     private func challengeSort(_ lhs: FishingChallenge, _ rhs: FishingChallenge) -> Bool {
