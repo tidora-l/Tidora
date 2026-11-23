@@ -2,9 +2,8 @@ import SwiftUI
 import UIKit
 
 extension View {
-    /// Hides the root tab bar while this view is visible.
-    /// Prefer calling with `true` only on pushed sub-pages; avoid forcing `false`
-    /// from a root that stays mounted under a NavigationStack (it fights children).
+    /// Hides the root tab bar while this view wants it hidden.
+    /// Uses SwiftUI tab-bar toolbar (avoids UIKit transform drift that left the bar mid-screen).
     func hidesTabBar(_ hidden: Bool) -> some View {
         modifier(TabBarHiddenModifier(hidden: hidden))
     }
@@ -14,31 +13,33 @@ private struct TabBarHiddenModifier: ViewModifier {
     let hidden: Bool
 
     func body(content: Content) -> some View {
-        if hidden {
-            content.background(TabBarVisibilityController(hidden: true))
-        } else {
-            content
-        }
+        content
+            // Prefer `.visible` when showing so a sibling tab that still mounts
+            // `.hidden` cannot leave the bar offset/invisible after return home.
+            .toolbar(hidden ? .hidden : .visible, for: .tabBar)
+            .background(TabBarChromeResetController(shouldShow: !hidden))
     }
 }
 
-private struct TabBarVisibilityController: UIViewControllerRepresentable {
-    let hidden: Bool
+/// Clears leftover UIKit chrome (transform / alpha / isHidden) from older hide logic
+/// and from interrupted animations when returning to a root that should show the bar.
+private struct TabBarChromeResetController: UIViewControllerRepresentable {
+    let shouldShow: Bool
 
     func makeUIViewController(context: Context) -> Controller {
-        Controller(hidden: hidden)
+        Controller(shouldShow: shouldShow)
     }
 
     func updateUIViewController(_ uiViewController: Controller, context: Context) {
-        uiViewController.setDesiredHidden(hidden)
+        uiViewController.shouldShow = shouldShow
+        uiViewController.resetIfNeeded()
     }
 
     final class Controller: UIViewController {
-        private(set) var desiredHidden: Bool
-        private var appliedHidden: Bool?
+        var shouldShow: Bool
 
-        init(hidden: Bool) {
-            desiredHidden = hidden
+        init(shouldShow: Bool) {
+            self.shouldShow = shouldShow
             super.init(nibName: nil, bundle: nil)
             view.isUserInteractionEnabled = false
             view.backgroundColor = .clear
@@ -51,36 +52,30 @@ private struct TabBarVisibilityController: UIViewControllerRepresentable {
 
         override func viewWillAppear(_ animated: Bool) {
             super.viewWillAppear(animated)
-            apply(hidden: desiredHidden, animated: animated)
+            resetIfNeeded()
         }
 
         override func viewDidAppear(_ animated: Bool) {
             super.viewDidAppear(animated)
-            finalize(hidden: desiredHidden)
+            resetIfNeeded()
         }
 
-        override func viewWillDisappear(_ animated: Bool) {
-            super.viewWillDisappear(animated)
-            guard desiredHidden else { return }
-            apply(hidden: false, animated: animated)
-        }
+        func resetIfNeeded() {
+            guard shouldShow else { return }
+            guard let tabBar = resolveTabBarController()?.tabBar else { return }
 
-        override func viewDidDisappear(_ animated: Bool) {
-            super.viewDidDisappear(animated)
-            guard desiredHidden else { return }
-            finalize(hidden: false)
-        }
-
-        func setDesiredHidden(_ hidden: Bool) {
-            desiredHidden = hidden
-            guard viewIfLoaded?.window != nil else { return }
-            apply(hidden: hidden, animated: true)
+            tabBar.layer.removeAllAnimations()
+            tabBar.transform = .identity
+            tabBar.alpha = 1
+            tabBar.isHidden = false
+            tabBar.isUserInteractionEnabled = true
+            tabBar.superview?.setNeedsLayout()
+            tabBar.superview?.layoutIfNeeded()
         }
 
         private func resolveTabBarController() -> UITabBarController? {
             if let tabBarController { return tabBarController }
 
-            // Parent chain only: views inside a modal cover must not touch the tab bar beneath.
             var current: UIViewController? = parent
             while let vc = current {
                 if let tab = vc as? UITabBarController { return tab }
@@ -88,73 +83,6 @@ private struct TabBarVisibilityController: UIViewControllerRepresentable {
                 current = vc.parent
             }
             return nil
-        }
-
-        private func apply(hidden: Bool, animated: Bool) {
-            guard let tabBarController = resolveTabBarController() else { return }
-            let tabBar = tabBarController.tabBar
-            guard appliedHidden != hidden || tabBar.isHidden != hidden || (hidden && tabBar.alpha > 0.01) else {
-                tabBar.isUserInteractionEnabled = !hidden
-                return
-            }
-
-            let distance = max(tabBar.bounds.height, 49)
-                + tabBarController.view.safeAreaInsets.bottom
-                + 12
-            let offscreen = CGAffineTransform(translationX: 0, y: distance)
-
-            tabBar.layer.removeAllAnimations()
-            tabBar.isUserInteractionEnabled = !hidden
-            // Keep the view in hierarchy while animating out so transform works.
-            tabBar.isHidden = false
-
-            if !hidden, appliedHidden == true {
-                tabBar.alpha = 0
-                tabBar.transform = offscreen
-            }
-
-            let updates = {
-                tabBar.alpha = hidden ? 0 : 1
-                tabBar.transform = hidden ? offscreen : .identity
-                tabBar.isUserInteractionEnabled = !hidden
-                tabBarController.view.layoutIfNeeded()
-            }
-
-            if animated, let coordinator = transitionCoordinator {
-                coordinator.animate(alongsideTransition: { _ in
-                    updates()
-                }, completion: { [weak self] context in
-                    let finalHidden = context.isCancelled ? !hidden : hidden
-                    self?.finalize(hidden: finalHidden)
-                })
-            } else if animated {
-                UIView.animate(
-                    withDuration: 0.32,
-                    delay: 0,
-                    usingSpringWithDamping: 0.92,
-                    initialSpringVelocity: 0,
-                    options: [.beginFromCurrentState, .allowUserInteraction],
-                    animations: updates,
-                    completion: { [weak self] _ in
-                        self?.finalize(hidden: hidden)
-                    }
-                )
-            } else {
-                updates()
-                finalize(hidden: hidden)
-            }
-        }
-
-        private func finalize(hidden: Bool) {
-            guard let tabBarController = resolveTabBarController() else { return }
-            let tabBar = tabBarController.tabBar
-            appliedHidden = hidden
-            tabBar.isHidden = hidden
-            tabBar.isUserInteractionEnabled = !hidden
-            tabBar.alpha = hidden ? 0 : 1
-            tabBar.transform = hidden ? CGAffineTransform(translationX: 0, y: 120) : .identity
-            tabBar.superview?.setNeedsLayout()
-            tabBar.superview?.layoutIfNeeded()
         }
     }
 }

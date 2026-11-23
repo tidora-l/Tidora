@@ -1,35 +1,34 @@
 import SwiftUI
 
-private enum JoinChallengeTab: String, CaseIterable, Identifiable {
-    case inviteCode
-    case publicList
-
-    var id: String { rawValue }
-
-    var title: String {
-        switch self {
-        case .inviteCode: return "Invite code"
-        case .publicList: return "Public"
-        }
-    }
-}
-
 struct JoinChallengeSheet: View {
     @Bindable var viewModel: ChallengesViewModel
     var onJoined: (FishingChallenge) -> Void
     @Environment(\.dismiss) private var dismiss
     @FocusState private var codeFocused: Bool
-    @State private var tab: JoinChallengeTab = .inviteCode
+    @State private var isLoadingPublic = false
+    @State private var publicLoadToken = 0
+    @State private var detailChallenge: FishingChallenge?
+    @State private var joiningChallengeID: String?
+    @State private var isJoiningWithCode = false
+
+    private var trimmedCode: String {
+        viewModel.joinCodeDraft.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    private var canJoinWithCode: Bool {
+        trimmedCode.count >= 4 && !viewModel.isBusy && !isJoiningWithCode
+    }
 
     var body: some View {
         NavigationStack {
-            Group {
-                switch tab {
-                case .inviteCode:
-                    inviteCodeContent
-                case .publicList:
-                    publicListContent
+            ScrollView(.vertical, showsIndicators: false) {
+                VStack(alignment: .leading, spacing: 22) {
+                    inviteCodeSection
+                    publicSection
                 }
+                .padding(.horizontal, 20)
+                .padding(.top, 12)
+                .padding(.bottom, 28)
             }
             .background(WorkbenchTheme.pageBackground.ignoresSafeArea())
             .navigationTitle("Join Challenge")
@@ -38,171 +37,191 @@ struct JoinChallengeSheet: View {
                 ToolbarItem(placement: .cancellationAction) {
                     Button("Cancel") { dismiss() }
                 }
-                ToolbarItem(placement: .topBarTrailing) {
-                    Menu {
-                        ForEach(JoinChallengeTab.allCases) { item in
-                            Button {
-                                tab = item
-                            } label: {
-                                if tab == item {
-                                    Label(item.title, systemImage: "checkmark")
-                                } else {
-                                    Text(item.title)
-                                }
-                            }
-                        }
-                    } label: {
-                        HStack(spacing: 4) {
-                            Text(tab.title)
-                                .font(.system(size: 15, weight: .semibold))
-                            Image(systemName: "chevron.down")
-                                .font(.system(size: 11, weight: .bold))
-                        }
-                        .foregroundStyle(WorkbenchTheme.deepSea)
-                    }
-                    .accessibilityLabel("Join method")
-                }
             }
             .task {
-                await viewModel.refresh()
-            }
-            .onChange(of: tab) { _, newTab in
-                codeFocused = newTab == .inviteCode
+                await viewModel.refresh(showBusy: false, force: false)
+                startPublicLoad()
             }
             .dismissKeyboardOnOutsideTap()
+            .overlay {
+                if let challenge = detailChallenge {
+                    ChallengePublicDetailPopup(
+                        challenge: challenge,
+                        viewerUserID: viewModel.currentUserID,
+                        isBusy: joiningChallengeID == challenge.id && viewModel.isBusy,
+                        onJoin: {
+                            Task { await requestJoin(challenge) }
+                        },
+                        onClose: { detailChallenge = nil }
+                    )
+                    .transition(.opacity.combined(with: .scale(scale: 0.96)))
+                    .zIndex(30)
+                }
+            }
+            .animation(.easeInOut(duration: 0.2), value: detailChallenge?.id)
         }
     }
 
-    private var inviteCodeContent: some View {
-        VStack(spacing: 0) {
-            ScrollView(.vertical, showsIndicators: false) {
-                VStack(alignment: .leading, spacing: 18) {
-                    VStack(alignment: .leading, spacing: 8) {
-                        Text("Enter invite code")
-                            .font(.system(size: 24, weight: .bold, design: .serif))
-                            .foregroundStyle(WorkbenchTheme.ink)
-                        Text("For private challenges created with Invite code. Ask the host for their 6-character code.")
-                            .font(.system(size: 14))
-                            .foregroundStyle(WorkbenchTheme.secondary)
-                    }
+    // MARK: - Invite code
 
-                    TextField("ABC123", text: $viewModel.joinCodeDraft)
-                        .textInputAutocapitalization(.characters)
-                        .autocorrectionDisabled()
-                        .font(.system(size: 28, weight: .bold, design: .rounded))
-                        .multilineTextAlignment(.center)
-                        .padding(.vertical, 22)
-                        .padding(.horizontal, 16)
-                        .frame(maxWidth: .infinity)
-                        .background(WorkbenchTheme.surface)
-                        .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
-                        .overlay(
-                            RoundedRectangle(cornerRadius: 18, style: .continuous)
-                                .stroke(
-                                    codeFocused ? WorkbenchTheme.mint.opacity(0.7) : WorkbenchTheme.hairline,
-                                    lineWidth: 1.5
-                                )
-                        )
-                        .focused($codeFocused)
-
-                    Text("Codes are case-insensitive.")
-                        .font(.system(size: 12))
-                        .foregroundStyle(WorkbenchTheme.secondary)
-                }
-                .padding(20)
-            }
-
-            Button {
-                Task {
-                    if let challenge = await viewModel.joinWithInviteCode() {
-                        onJoined(challenge)
-                        dismiss()
-                    }
-                }
-            } label: {
-                Text("Join with code")
-                    .font(.system(size: 16, weight: .semibold))
-                    .foregroundStyle(.white)
-                    .frame(maxWidth: .infinity)
-                    .padding(.vertical, 15)
-                    .background(WorkbenchTheme.deepSea)
-                    .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
-            }
-            .buttonStyle(.plain)
-            .disabled(viewModel.isBusy)
-            .padding(.horizontal, 20)
-            .padding(.bottom, 20)
-        }
-        .onAppear { codeFocused = true }
-    }
-
-    private var publicListContent: some View {
-        ScrollView(.vertical, showsIndicators: false) {
-            VStack(alignment: .leading, spacing: 14) {
-                VStack(alignment: .leading, spacing: 8) {
-                    Text("Public challenges")
-                        .font(.system(size: 24, weight: .bold, design: .serif))
-                        .foregroundStyle(WorkbenchTheme.ink)
-                    Text("Open challenges created as Public. Request a seat — the host picks one challenger.")
-                        .font(.system(size: 14))
-                        .foregroundStyle(WorkbenchTheme.secondary)
-                }
-
-                if viewModel.discoverChallenges.isEmpty {
-                    emptyPublicState
-                } else {
-                    ForEach(viewModel.discoverChallenges) { challenge in
-                        VStack(alignment: .leading, spacing: 10) {
-                            ChallengeCardView(
-                                challenge: challenge,
-                                showsApplyHint: true
-                            )
-
-                            Button {
-                                Task {
-                                    await viewModel.applyToChallenge(challenge.id, message: nil)
-                                    if viewModel.errorMessage == nil {
-                                        onJoined(challenge)
-                                        dismiss()
-                                    }
-                                }
-                            } label: {
-                                Text(viewModel.isBusy ? "Sending…" : "Request to join")
-                                    .font(.system(size: 14, weight: .semibold))
-                                    .foregroundStyle(.white)
-                                    .frame(maxWidth: .infinity)
-                                    .padding(.vertical, 12)
-                                    .background(WorkbenchTheme.deepSea)
-                                    .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
-                            }
-                            .buttonStyle(.plain)
-                            .disabled(viewModel.isBusy)
-                        }
-                    }
-                }
-            }
-            .padding(20)
-            .padding(.bottom, 12)
-        }
-    }
-
-    private var emptyPublicState: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            Text("No public challenges yet")
-                .font(.system(size: 17, weight: .semibold, design: .serif))
-                .foregroundStyle(WorkbenchTheme.ink)
-            Text("When someone creates a Public challenge with an open seat, it will show up here.")
-                .font(.system(size: 14))
+    private var inviteCodeSection: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            sectionEyebrow("Invite code")
+            Text("Have a private code from the host? Enter it below.")
+                .font(.system(size: 13))
                 .foregroundStyle(WorkbenchTheme.secondary)
                 .fixedSize(horizontal: false, vertical: true)
+
+            HStack(spacing: 10) {
+                Image(systemName: "ticket")
+                    .font(.system(size: 14, weight: .semibold))
+                    .foregroundStyle(WorkbenchTheme.secondary)
+                    .frame(width: 18)
+
+                TextField("ABC123", text: $viewModel.joinCodeDraft)
+                    .textInputAutocapitalization(.characters)
+                    .autocorrectionDisabled()
+                    .font(.system(size: 16, weight: .semibold, design: .rounded))
+                    .foregroundStyle(WorkbenchTheme.ink)
+                    .focused($codeFocused)
+                    .submitLabel(.go)
+                    .onSubmit {
+                        guard canJoinWithCode else { return }
+                        Task { await joinWithCode() }
+                    }
+
+                Button {
+                    Task { await joinWithCode() }
+                } label: {
+                    Group {
+                        if isJoiningWithCode {
+                            ProgressView()
+                                .controlSize(.small)
+                                .tint(.white)
+                        } else {
+                            Text("Join")
+                                .font(.system(size: 14, weight: .bold))
+                        }
+                    }
+                    .foregroundStyle(.white)
+                    .frame(minWidth: 64)
+                    .padding(.horizontal, 14)
+                    .padding(.vertical, 10)
+                    .background(canJoinWithCode ? WorkbenchTheme.deepSea : WorkbenchTheme.deepSea.opacity(0.35))
+                    .clipShape(Capsule())
+                }
+                .buttonStyle(.plain)
+                .disabled(!canJoinWithCode)
+            }
+            .padding(.horizontal, 14)
+            .padding(.vertical, 10)
+            .background(WorkbenchTheme.surface)
+            .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+            .overlay(
+                RoundedRectangle(cornerRadius: 14, style: .continuous)
+                    .stroke(
+                        codeFocused ? WorkbenchTheme.mint.opacity(0.65) : WorkbenchTheme.hairline,
+                        lineWidth: 1
+                    )
+            )
+
+            Text("6-character codes · case-insensitive")
+                .font(.system(size: 11, weight: .medium))
+                .foregroundStyle(WorkbenchTheme.secondary.opacity(0.9))
         }
-        .padding(18)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(WorkbenchTheme.surface)
-        .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
-        .overlay(
-            RoundedRectangle(cornerRadius: 18, style: .continuous)
-                .stroke(WorkbenchTheme.hairline, lineWidth: 1)
-        )
+    }
+
+    // MARK: - Public list
+
+    private var publicSection: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            sectionEyebrow("Public challenges")
+
+            Text("Open seats you can request. The host chooses one challenger.")
+                .font(.system(size: 13))
+                .foregroundStyle(WorkbenchTheme.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+
+            if isLoadingPublic && viewModel.discoverChallenges.isEmpty {
+                publicLoadingState
+            } else if viewModel.discoverChallenges.isEmpty {
+                ChallengeListEmptyState(
+                    title: "No open public challenges",
+                    iconSize: 120,
+                    verticalPadding: 28
+                )
+            } else {
+                VStack(spacing: 12) {
+                    ForEach(viewModel.discoverChallenges) { challenge in
+                        ChallengeCardView(
+                            challenge: challenge,
+                            style: .publicCompact,
+                            isJoinBusy: joiningChallengeID == challenge.id && viewModel.isBusy,
+                            onJoin: {
+                                Task { await requestJoin(challenge) }
+                            },
+                            onOpenDetail: {
+                                detailChallenge = challenge
+                            },
+                            viewerUserID: viewModel.currentUserID,
+                            viewerLocalAvatar: viewModel.localAvatarImage
+                        )
+                    }
+                }
+                .opacity(isLoadingPublic ? 0.72 : 1)
+                .animation(.easeInOut(duration: 0.25), value: isLoadingPublic)
+            }
+        }
+    }
+
+    private func sectionEyebrow(_ title: String) -> some View {
+        Text(title.uppercased())
+            .font(.system(size: 11, weight: .bold))
+            .tracking(1.1)
+            .foregroundStyle(WorkbenchTheme.secondary)
+    }
+
+    private var publicLoadingState: some View {
+        VStack(spacing: 12) {
+            ForEach(0..<2, id: \.self) { index in
+                ChallengeCardSkeleton()
+                    .opacity(index == 0 ? 1 : 0.72)
+            }
+        }
+        .accessibilityLabel("Loading public challenges")
+    }
+
+    // MARK: - Actions
+
+    private func joinWithCode() async {
+        guard canJoinWithCode else { return }
+        isJoiningWithCode = true
+        defer { isJoiningWithCode = false }
+        if let challenge = await viewModel.joinWithInviteCode() {
+            onJoined(challenge)
+            dismiss()
+        }
+    }
+
+    private func requestJoin(_ challenge: FishingChallenge) async {
+        joiningChallengeID = challenge.id
+        await viewModel.applyToChallenge(challenge.id, message: nil)
+        joiningChallengeID = nil
+        guard viewModel.errorMessage == nil else { return }
+        // Stay on the join list — CTA becomes "Request sent" until the host accepts.
+        if detailChallenge?.id == challenge.id {
+            detailChallenge = viewModel.challenges.first(where: { $0.id == challenge.id }) ?? challenge
+        }
+    }
+
+    private func startPublicLoad() {
+        publicLoadToken += 1
+        let token = publicLoadToken
+        isLoadingPublic = true
+        Task {
+            await viewModel.refresh(showBusy: false, force: false)
+            guard token == publicLoadToken else { return }
+            isLoadingPublic = false
+        }
     }
 }

@@ -19,11 +19,20 @@ struct ChallengesView: View {
                 .onAppear {
                     viewModel.onAppear()
                 }
+                .onChange(of: activeChallengeID) { _, activeID in
+                    // Host accepted (or invite join) — leave create/join sheets for matchup detail.
+                    guard activeID != nil else { return }
+                    showJoin = false
+                    showCreate = false
+                }
                 .sheet(isPresented: $showCreate) {
                     CreateChallengeSheet(viewModel: viewModel) { _ in }
                 }
                 .sheet(isPresented: $showJoin) {
-                    JoinChallengeSheet(viewModel: viewModel) { _ in }
+                    JoinChallengeSheet(viewModel: viewModel) { _ in
+                        // Invite-code join seats the angler immediately → matchup detail.
+                        showJoin = false
+                    }
                 }
                 // Records live outside the tab's stack so the tab bar never shows on them.
                 .fullScreenCover(isPresented: $showRecords, onDismiss: { recordsPath = [] }) {
@@ -75,16 +84,7 @@ struct ChallengesView: View {
                 } message: {
                     Text(viewModel.reportAcceptedMessage ?? "")
                 }
-                .sheet(
-                    isPresented: Binding(
-                        get: { viewModel.pendingOutcomeChallenge != nil },
-                        set: { presented in
-                            if !presented {
-                                viewModel.dismissOutcomeWithoutOpening()
-                            }
-                        }
-                    )
-                ) {
+                .overlay {
                     if let challenge = viewModel.pendingOutcomeChallenge {
                         ChallengeOutcomeSheet(
                             challenge: challenge,
@@ -94,8 +94,11 @@ struct ChallengesView: View {
                                 openRecords(detailID: id)
                             }
                         }
+                        .transition(.opacity.combined(with: .scale(scale: 0.96)))
+                        .zIndex(40)
                     }
                 }
+                .animation(.easeInOut(duration: 0.2), value: viewModel.pendingOutcomeChallengeID)
         }
     }
 
@@ -132,7 +135,10 @@ struct ChallengesView: View {
 
     @ViewBuilder
     private var rootContent: some View {
-        if let activeID = activeChallengeID {
+        if viewModel.isBusy && viewModel.challenges.isEmpty && activeChallengeID == nil {
+            PageLoadingView(style: .embedded, message: "Loading challenges…")
+                .toolbar(.hidden, for: .navigationBar)
+        } else if let activeID = activeChallengeID {
             ChallengeDetailView(
                 viewModel: viewModel,
                 challengeID: activeID,

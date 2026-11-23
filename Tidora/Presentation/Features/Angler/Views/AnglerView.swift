@@ -6,6 +6,10 @@ struct AnglerView: View {
     @Bindable var viewModel: AnglerViewModel
     @State private var coverItem: PhotosPickerItem?
     @State private var isOpeningKnowledgePlaza = false
+    @State private var pullDistance: CGFloat = 0
+    @State private var isPullRefreshing = false
+
+    private let pullRefreshTrigger: CGFloat = 78
 
     var body: some View {
         NavigationStack {
@@ -14,6 +18,14 @@ struct AnglerView: View {
                     ScrollView(showsIndicators: false) {
                         VStack(alignment: .leading, spacing: 16) {
                             coverHeader(topInset: proxy.safeAreaInsets.top, width: proxy.size.width)
+                                .background {
+                                    GeometryReader { geo in
+                                        Color.clear.preference(
+                                            key: AnglerScrollOffsetKey.self,
+                                            value: geo.frame(in: .named("anglerScroll")).minY
+                                        )
+                                    }
+                                }
                             atlasCard
                                 .padding(.horizontal, 16)
                                 .offset(y: -36)
@@ -31,6 +43,23 @@ struct AnglerView: View {
                         .frame(width: proxy.size.width, alignment: .leading)
                         .padding(.bottom, 120)
                     }
+                    .coordinateSpace(name: "anglerScroll")
+                    .onPreferenceChange(AnglerScrollOffsetKey.self) { value in
+                        pullDistance = max(0, value)
+                        guard !isPullRefreshing, value >= pullRefreshTrigger else { return }
+                        isPullRefreshing = true
+                        Task {
+                            await viewModel.refreshFromPull()
+                            await MainActor.run {
+                                isPullRefreshing = false
+                                pullDistance = 0
+                            }
+                        }
+                    }
+                    .overlay(alignment: .top) {
+                        pullRefreshIndicator(topInset: proxy.safeAreaInsets.top)
+                    }
+                    // Must stay last so cover still bleeds under the status bar.
                     .ignoresSafeArea(edges: .top)
 
                     knowledgeFAB
@@ -47,6 +76,7 @@ struct AnglerView: View {
             .sheet(isPresented: $viewModel.showEditProfile) {
                 AnglerEditProfileSheet(
                     initialName: viewModel.displayName,
+                    initialSignature: viewModel.signature,
                     currentAvatar: viewModel.avatarImage,
                     onSave: viewModel.saveLocalProfile,
                     onClearAvatar: viewModel.clearLocalAvatar
@@ -87,6 +117,23 @@ struct AnglerView: View {
         }
     }
 
+    @ViewBuilder
+    private func pullRefreshIndicator(topInset: CGFloat) -> some View {
+        let progress = min(max(pullDistance / pullRefreshTrigger, 0), 1)
+        let visible = isPullRefreshing || pullDistance > 10
+        if visible {
+            ProgressView()
+                .progressViewStyle(.circular)
+                .tint(.white)
+                .scaleEffect(isPullRefreshing ? 1.05 : 0.82 + 0.23 * progress)
+                .opacity(isPullRefreshing ? 1 : Double(0.35 + 0.65 * progress))
+                .frame(maxWidth: .infinity)
+                .padding(.top, topInset + 10)
+                .allowsHitTesting(false)
+                .accessibilityLabel("Refreshing")
+        }
+    }
+
     private func coverHeader(topInset: CGFloat, width: CGFloat) -> some View {
         let coverHeight = 190 + topInset
         return ZStack(alignment: .bottomLeading) {
@@ -121,6 +168,12 @@ struct AnglerView: View {
                             .foregroundStyle(.white.opacity(0.78))
                             .lineLimit(1)
                             .minimumScaleFactor(0.85)
+                        if !viewModel.signature.isEmpty {
+                            Text(viewModel.signature)
+                                .font(.system(size: 12, weight: .medium))
+                                .foregroundStyle(.white.opacity(0.7))
+                                .lineLimit(1)
+                        }
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
 
@@ -460,5 +513,13 @@ struct AnglerView: View {
             viewModel.setHomeBackground(jpeg)
             coverItem = nil
         }
+    }
+}
+
+private struct AnglerScrollOffsetKey: PreferenceKey {
+    nonisolated(unsafe) static var defaultValue: CGFloat = 0
+
+    nonisolated static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) {
+        value = nextValue()
     }
 }

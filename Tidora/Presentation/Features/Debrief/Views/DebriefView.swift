@@ -15,19 +15,18 @@ struct DebriefView: View {
 
                 Group {
                     if viewModel.isLoading && viewModel.report == nil {
-                        ProgressView("Loading insights...")
-                            .frame(maxWidth: .infinity, maxHeight: .infinity)
+                        PageLoadingView(style: .embedded, message: "Loading insights…")
                     } else if let message = viewModel.errorMessage, viewModel.report == nil {
                         PhasePlaceholderView(
                             title: "Unable to load insights",
                             message: message,
-                            onRetry: viewModel.refresh
+                            onRetry: { viewModel.refresh(force: true) }
                         )
                     } else if let report = viewModel.report, report.filteredTripCount == 0, viewModel.allTrips.isEmpty {
                         PhasePlaceholderView(
                             title: "No insights yet",
                             message: "Complete a trip in Workbench to build your fishing review.",
-                            onRetry: viewModel.refresh
+                            onRetry: { viewModel.refresh(force: true) }
                         )
                     } else if let report = viewModel.report {
                         ScrollView(.vertical, showsIndicators: false) {
@@ -66,8 +65,7 @@ struct DebriefView: View {
                         .frame(maxWidth: .infinity)
                         .clipped()
                     } else {
-                        ProgressView()
-                            .frame(maxWidth: .infinity, maxHeight: .infinity)
+                        PageLoadingView(style: .embedded)
                     }
                 }
             }
@@ -98,14 +96,24 @@ struct DebriefView: View {
     }
 
     private var pageHeader: some View {
-        VStack(alignment: .leading, spacing: 4) {
-            Text("REVIEW")
-                .font(.system(size: 11, weight: .semibold))
-                .tracking(1.1)
-                .foregroundStyle(WorkbenchTheme.secondary)
-            Text("Insights")
-                .font(.system(size: 32, weight: .bold, design: .serif))
-                .foregroundStyle(WorkbenchTheme.ink)
+        HStack(alignment: .center, spacing: 12) {
+            VStack(alignment: .leading, spacing: 4) {
+                Text("REVIEW")
+                    .font(.system(size: 11, weight: .semibold))
+                    .tracking(1.1)
+                    .foregroundStyle(WorkbenchTheme.secondary)
+                Text("Insights")
+                    .font(.system(size: 32, weight: .bold, design: .serif))
+                    .foregroundStyle(WorkbenchTheme.ink)
+            }
+
+            Spacer(minLength: 8)
+
+            Image("insights_analy_mark")
+                .resizable()
+                .scaledToFit()
+                .frame(width: 64, height: 64)
+                .accessibilityHidden(true)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
     }

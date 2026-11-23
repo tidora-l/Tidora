@@ -1,11 +1,9 @@
 import ARKit
-import PhotosUI
 import SwiftUI
 import UIKit
 
 struct CollectCatchOverlay: View {
     @Bindable var viewModel: WorkbenchViewModel
-    @State private var photoItem: PhotosPickerItem?
     @State private var previewImage: UIImage?
     @State private var showSpeciesCatalog = false
     @State private var showCamera = false
@@ -33,11 +31,16 @@ struct CollectCatchOverlay: View {
         viewModel.useUnknownSpecies || viewModel.useOtherSpecies || viewModel.selectedSpeciesID != nil
     }
 
+    private var isSaving: Bool {
+        viewModel.isSavingCatch
+    }
+
     var body: some View {
         ZStack {
             Color.black.opacity(0.42)
                 .ignoresSafeArea()
                 .onTapGesture {
+                    guard !isSaving else { return }
                     viewModel.dismissCollectCatch()
                 }
 
@@ -62,6 +65,7 @@ struct CollectCatchOverlay: View {
                     .padding(16)
                 }
                 .frame(maxHeight: 480)
+                .scrollDisabled(isSaving)
 
                 Divider().overlay(WorkbenchTheme.hairline)
                 footer
@@ -73,10 +77,14 @@ struct CollectCatchOverlay: View {
             .padding(.horizontal, 22)
             .transition(.scale(scale: 0.94).combined(with: .opacity))
             .dismissKeyboardOnOutsideTap()
+            .allowsHitTesting(!isSaving)
+
+            if isSaving {
+                savingOverlay
+                    .transition(.opacity)
+            }
         }
-        .onChange(of: photoItem) { _, item in
-            Task { await loadPhoto(item) }
-        }
+        .animation(.easeInOut(duration: 0.2), value: isSaving)
         .onAppear {
             if let data = viewModel.catchPhotoData {
                 previewImage = UIImage(data: data)
@@ -162,10 +170,16 @@ struct CollectCatchOverlay: View {
                     .clipShape(Circle())
             }
             .buttonStyle(.plain)
+            .disabled(isSaving)
+            .opacity(isSaving ? 0.35 : 1)
         }
         .padding(.horizontal, 16)
         .padding(.top, 16)
         .padding(.bottom, 12)
+    }
+
+    private var savingOverlay: some View {
+        PageLoadingOverlay(message: "Saving catch…", size: 112)
     }
 
     private var autoContextRow: some View {
@@ -239,7 +253,7 @@ struct CollectCatchOverlay: View {
                             .scaledToFit()
                             .padding(10)
                     } else {
-                        Text(photoRequired ? "Photo required for this challenge" : "Capture or choose a photo")
+                        Text(photoRequired ? "Photo required for this challenge" : "Capture a photo")
                             .font(.system(size: 13, weight: .medium))
                             .foregroundStyle(WorkbenchTheme.secondary)
                             .multilineTextAlignment(.center)
@@ -265,14 +279,8 @@ struct CollectCatchOverlay: View {
                         openCamera()
                     }
 
-                    PhotosPicker(selection: $photoItem, matching: .images) {
-                        photoActionLabel(title: "Library", icon: .image)
-                    }
-                    .buttonStyle(.plain)
-
                     if previewImage != nil {
                         Button {
-                            photoItem = nil
                             previewImage = nil
                             viewModel.setCatchPhotoData(nil)
                         } label: {
@@ -450,27 +458,34 @@ struct CollectCatchOverlay: View {
                     .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
             }
             .buttonStyle(.plain)
+            .disabled(isSaving)
 
             Button {
                 viewModel.saveCatch()
             } label: {
                 HStack(spacing: 8) {
-                    WorkbenchIcon(icon: .fishingPole, size: 16, color: WorkbenchTheme.ink)
-                    Text("Save Catch")
+                    if isSaving {
+                        ProgressView()
+                            .progressViewStyle(.circular)
+                            .tint(WorkbenchTheme.ink)
+                    } else {
+                        WorkbenchIcon(icon: .fishingPole, size: 16, color: WorkbenchTheme.ink)
+                    }
+                    Text(isSaving ? "Saving…" : "Save Catch")
                         .font(.system(size: 15, weight: .semibold))
                 }
                 .foregroundStyle(WorkbenchTheme.ink)
                 .frame(maxWidth: .infinity)
                 .padding(.vertical, 14)
                 .background(
-                    canSaveCatch
+                    canSaveCatch && !isSaving
                         ? WorkbenchTheme.mint
                         : WorkbenchTheme.mint.opacity(0.45)
                 )
                 .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
             }
             .buttonStyle(.plain)
-            .disabled(!canSaveCatch)
+            .disabled(!canSaveCatch || isSaving)
         }
         .padding(16)
     }
@@ -564,7 +579,6 @@ struct CollectCatchOverlay: View {
             ?? image.jpegData(compressionQuality: 0.82)
         previewImage = image
         viewModel.setCatchPhotoData(compressed)
-        photoItem = nil
         Task {
             await viewModel.analyzeCatchPhoto(image, measuredLengthCm: measuredLengthCm)
         }
@@ -574,23 +588,5 @@ struct CollectCatchOverlay: View {
         let formatter = DateFormatter()
         formatter.dateFormat = "h:mm a"
         return formatter.string(from: date)
-    }
-
-    @MainActor
-    private func loadPhoto(_ item: PhotosPickerItem?) async {
-        guard let item else { return }
-        do {
-            if let data = try await item.loadTransferable(type: Data.self) {
-                let compressed = ImageCompressor.jpegData(from: data, options: .catchPhoto)
-                let image = UIImage(data: compressed)
-                previewImage = image
-                viewModel.setCatchPhotoData(compressed)
-                if let image {
-                    await viewModel.analyzeCatchPhoto(image, measuredLengthCm: nil)
-                }
-            }
-        } catch {
-            viewModel.errorMessage = "Could not load the selected photo."
-        }
     }
 }

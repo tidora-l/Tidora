@@ -37,6 +37,19 @@ final class SpotsViewModel {
         )
     )
 
+    /// Default region used by the post-login MapKit prewarmer.
+    var prewarmRegion: MKCoordinateRegion {
+        MKCoordinateRegion(
+            center: CLLocationCoordinate2D(latitude: 30.2642, longitude: -97.7488),
+            span: MKCoordinateSpan(latitudeDelta: 0.12, longitudeDelta: 0.12)
+        )
+    }
+
+    /// Load trip markers early so the first Spots visit only pays for map chrome.
+    func prewarmDataIfNeeded() {
+        refresh(force: false)
+    }
+
     private let tripStore: TripSessionPort
     private let weatherSnapshotStore: WeatherSnapshotPort
     private let cloudSync: CloudSyncCoordinator?
@@ -89,11 +102,19 @@ final class SpotsViewModel {
     }
 
     func onAppear() {
-        refresh()
+        refresh(force: false)
         requestLocationIfNeeded()
     }
 
-    func refresh() {
+    func refresh(force: Bool = true) {
+        let gate = DataFreshnessGate.shared
+        guard gate.begin(
+            .spotsTrips,
+            ttl: DataFreshnessGate.TTL.localTrips,
+            force: force || completedTrips.isEmpty
+        ) else {
+            return
+        }
         do {
             completedTrips = try tripStore.loadCompletedTrips().sorted { $0.startedAt > $1.startedAt }
             errorMessage = nil
@@ -101,7 +122,9 @@ final class SpotsViewModel {
                 self.selectedTripID = nil
             }
             fitMapToMarkersIfNeeded()
+            gate.end(.spotsTrips, success: true)
         } catch {
+            gate.end(.spotsTrips, success: false)
             if !NetworkError.isCancellation(error) { errorMessage = error.localizedDescription }
         }
     }
@@ -138,7 +161,8 @@ final class SpotsViewModel {
             if selectedTripID == id {
                 selectedTripID = nil
             }
-            refresh()
+            DataFreshnessGate.shared.invalidate(.spotsTrips, .insightsTrips)
+            refresh(force: true)
         } catch {
             if !NetworkError.isCancellation(error) { errorMessage = error.localizedDescription }
         }

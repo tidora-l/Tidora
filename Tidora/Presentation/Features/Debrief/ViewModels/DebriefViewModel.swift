@@ -70,10 +70,18 @@ final class DebriefViewModel {
     }
 
     func onAppear() {
-        refresh()
+        refresh(force: false)
     }
 
-    func refresh() {
+    func refresh(force: Bool = true) {
+        let gate = DataFreshnessGate.shared
+        guard gate.begin(
+            .insightsTrips,
+            ttl: DataFreshnessGate.TTL.localTrips,
+            force: force || allTrips.isEmpty
+        ) else {
+            return
+        }
         isLoading = true
         errorMessage = nil
         do {
@@ -87,8 +95,10 @@ final class DebriefViewModel {
             )
             rebuildReport()
             isLoading = false
+            gate.end(.insightsTrips, success: true)
         } catch {
             isLoading = false
+            gate.end(.insightsTrips, success: false)
             if !NetworkError.isCancellation(error) { errorMessage = error.localizedDescription }
             report = nil
         }
@@ -134,7 +144,8 @@ final class DebriefViewModel {
             if selectedTripBarID == id {
                 selectedTripBarID = nil
             }
-            refresh()
+            DataFreshnessGate.shared.invalidate(.insightsTrips, .spotsTrips)
+            refresh(force: true)
         } catch {
             if !NetworkError.isCancellation(error) { errorMessage = error.localizedDescription }
         }

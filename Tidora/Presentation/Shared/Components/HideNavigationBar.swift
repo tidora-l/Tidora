@@ -65,8 +65,7 @@ extension View {
         }
         .background(WorkbenchTheme.pageBackground.ignoresSafeArea())
         .hideSystemNavigationBar()
-        // Only hide on sub-pages. Never force-show from a root that stays mounted.
-        .toolbar(showsBack ? .hidden : .automatic, for: .tabBar)
+        // Only hide on sub-pages. Root callers pass showsBack=false and keep the bar.
         .hidesTabBar(showsBack)
     }
 

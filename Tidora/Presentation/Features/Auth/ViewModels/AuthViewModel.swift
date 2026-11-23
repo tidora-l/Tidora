@@ -100,7 +100,8 @@ final class AuthViewModel {
                     AuthUserProfile(
                         id: session.user.id,
                         email: session.user.email,
-                        displayName: session.user.displayName
+                        displayName: session.user.displayName,
+                        signature: session.user.signature
                     )
                 )
 

@@ -66,6 +66,7 @@ final class ChallengesViewModel {
     private let tripStore: TripSessionPort
     private let authProfileStore: AuthProfileStore
     private let preferences: PreferencesStore
+    private let authRemote: AuthRemote?
     private let socialRemote: SocialRemote?
     private let localAvatarFile = "angler_avatar.jpg"
     private let shownOutcomeIDsKey = "challenge.shownOutcomeIDs"
@@ -75,12 +76,14 @@ final class ChallengesViewModel {
         tripStore: TripSessionPort,
         authProfileStore: AuthProfileStore,
         preferences: PreferencesStore,
+        authRemote: AuthRemote? = nil,
         socialRemote: SocialRemote? = nil
     ) {
         self.challengesStore = challengesStore
         self.tripStore = tripStore
         self.authProfileStore = authProfileStore
         self.preferences = preferences
+        self.authRemote = authRemote
         self.socialRemote = socialRemote
     }
 
@@ -94,7 +97,7 @@ final class ChallengesViewModel {
     }
 
     var currentDisplayName: String {
-        if let local = preferences.string(forKey: PreferenceKey.localAnglerDisplayName)?
+        if let local = preferences.string(forKey: AppPreferenceKey.localAnglerDisplayName)?
             .trimmingCharacters(in: .whitespacesAndNewlines),
            !local.isEmpty {
             return local
@@ -119,10 +122,15 @@ final class ChallengesViewModel {
             .sorted(by: challengeSort)
     }
 
-    /// Only normally finished matchups (with a settled result) appear in PK logs.
+    /// Finished results plus early-exit “awaiting opponent” entries for the PK log.
     var completedChallengeRecords: [FishingChallenge] {
-        myChallenges.filter { challenge in
-            challenge.result != nil && challenge.lifecycleStatus() == .completed
+        let uid = currentUserID
+        let now = Date()
+        return myChallenges.filter { challenge in
+            if challenge.result != nil, challenge.lifecycleStatus(at: now) == .completed {
+                return true
+            }
+            return challenge.isAwaitingOpponentSettlement(for: uid, at: now)
         }
     }
 
@@ -132,17 +140,40 @@ final class ChallengesViewModel {
             ?? challengesStore.cachedChallenge(id: pendingOutcomeChallengeID)
     }
 
-    /// The single in-progress challenge for this user (create/join are blocked while present).
+    /// The single in-progress matchup for this user (host/accepted challenger only).
+    /// Pending join requests do not open the matchup surface until the host accepts.
     var activeChallenge: FishingChallenge? {
         let now = Date()
+        let uid = currentUserID
         return myChallenges.first { challenge in
+            guard challenge.participant(userID: uid) != nil else { return false }
             let status = challenge.lifecycleStatus(at: now)
-            return status != .completed && status != .cancelled
+            if status == .completed || status == .cancelled { return false }
+            // After early exit the angler leaves the locked matchup surface.
+            if let me = challenge.participant(userID: uid), me.isSubmitted, challenge.result == nil {
+                return false
+            }
+            return true
+        }
+    }
+
+    /// Live 1v1 matchup that should pin the user on Workbench for fishing.
+    var liveFishableChallenge: FishingChallenge? {
+        let now = Date()
+        let uid = currentUserID
+        guard !uid.isEmpty else { return nil }
+        return myChallenges.first { challenge in
+            challenge.shouldPinWorkbench(for: uid, at: now)
         }
     }
 
     var canStartNewChallenge: Bool {
-        activeChallenge == nil
+        let now = Date()
+        // Block create/join while any matchup is still open, including early-exit awaiting settlement.
+        return !myChallenges.contains { challenge in
+            let status = challenge.lifecycleStatus(at: now)
+            return status != .completed && status != .cancelled
+        }
     }
 
     var discoverChallenges: [FishingChallenge] {
@@ -154,7 +185,8 @@ final class ChallengesViewModel {
                     && !challenge.isCancelled
                     && challenge.openSlots > 0
                     && challenge.lifecycleStatus(at: now) == .recruiting
-                    && !challenge.participants.contains(where: { $0.id == uid })
+                    // Hide only after the host accepts (viewer is seated). Pending requests stay visible with updated CTA.
+                    && challenge.viewerJoinRelation(for: uid) != .joined
             }
             .sorted { $0.startsAt < $1.startsAt }
     }
@@ -180,7 +212,10 @@ final class ChallengesViewModel {
     func onAppear() {
         refreshLocalAvatar()
         hydrateFromCacheIfNeeded()
-        Task { await refresh() }
+        // Tab switches re-enter onAppear; only hit the network when stale.
+        Task {
+            await refresh(showBusy: challenges.isEmpty, force: false)
+        }
     }
 
     func refreshLocalAvatar() {
@@ -196,28 +231,82 @@ final class ChallengesViewModel {
         localAvatarImage = image
     }
 
+    /// Remote Supabase URL from the challenge payload. Local file is only a cache for the signed-in angler.
+    func avatarPresentation(for participant: ChallengeParticipant?) -> (localImage: UIImage?, remoteURL: String?) {
+        let isCurrentUser = participant?.id == currentUserID
+        return (isCurrentUser ? localAvatarImage : nil, nonempty(participant?.avatarURL))
+    }
+
+    func avatarPresentation(for application: ChallengeApplication) -> (localImage: UIImage?, remoteURL: String?) {
+        let isCurrentUser = application.applicantID == currentUserID
+        return (isCurrentUser ? localAvatarImage : nil, nonempty(application.avatarURL))
+    }
+
+    private func nonempty(_ value: String?) -> String? {
+        let trimmed = value?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        return trimmed.isEmpty ? nil : trimmed
+    }
+
+    /// Keeps a previously known avatar when a later payload omits it.
+    private func preservingAvatarURLs(_ incoming: FishingChallenge) -> FishingChallenge {
+        let previous = challenges.first(where: { $0.id == incoming.id })
+            ?? challengesStore.cachedChallenge(id: incoming.id)
+        guard let previous else { return incoming }
+        var next = incoming
+        for index in next.participants.indices {
+            if nonempty(next.participants[index].avatarURL) != nil { continue }
+            if let kept = previous.participants.first(where: { $0.id == next.participants[index].id }),
+               let url = nonempty(kept.avatarURL) {
+                next.participants[index].avatarURL = url
+            }
+        }
+        for index in next.applications.indices {
+            if nonempty(next.applications[index].avatarURL) != nil { continue }
+            if let kept = previous.applications.first(where: { $0.applicantID == next.applications[index].applicantID }),
+               let url = nonempty(kept.avatarURL) {
+                next.applications[index].avatarURL = url
+            }
+        }
+        return next
+    }
+
     private func presentError(_ error: Error) {
         guard !NetworkError.isCancellation(error) else { return }
         errorMessage = (error as? LocalizedError)?.errorDescription ?? error.localizedDescription
     }
 
-    func refresh() async {
+    func refresh(showBusy: Bool = true, force: Bool = true) async {
         guard requireAuth() else { return }
-        isBusy = true
-        defer { isBusy = false }
+        let gate = DataFreshnessGate.shared
+        guard gate.begin(
+            .challengesList,
+            ttl: DataFreshnessGate.TTL.challengesList,
+            force: force || challenges.isEmpty
+        ) else {
+            return
+        }
+        if showBusy { isBusy = true }
+        defer { if showBusy { isBusy = false } }
         refreshLocalAvatar()
         do {
-            challenges = try await challengesStore.refreshLists()
+            let fetched = try await challengesStore.refreshLists()
+            challenges = fetched.map { preservingAvatarURLs($0) }
             errorMessage = nil
             reconcileWorkbenchBinding()
             queueUnseenOutcomesIfNeeded()
+            gate.end(.challengesList, success: true)
         } catch {
             if challenges.isEmpty {
                 challenges = challengesStore.cachedList()
                 reconcileWorkbenchBinding()
             }
+            gate.end(.challengesList, success: false)
             presentError(error)
         }
+    }
+
+    func invalidateChallengeCache() {
+        DataFreshnessGate.shared.invalidate(.challengesList)
     }
 
     func resetCreateDraft() {
@@ -303,7 +392,8 @@ final class ChallengesViewModel {
                     submitGraceHours: ChallengeDraftDefaults.submitGraceHours
                 )
             )
-            await refresh()
+            // Keep the create spinner until this method finishes.
+            await refresh(showBusy: false, force: true)
             selectedChallengeID = challenge.id
             toastMessage = "Challenge created"
             return challenge
@@ -353,12 +443,39 @@ final class ChallengesViewModel {
         isBusy = true
         defer { isBusy = false }
         do {
-            _ = try await challengesStore.apply(
+            let messageText = message?.trimmingCharacters(in: .whitespacesAndNewlines).nilIfEmpty
+            var applied = try await challengesStore.apply(
                 challengeID: challengeID,
                 displayName: currentDisplayName,
-                message: message?.trimmingCharacters(in: .whitespacesAndNewlines).nilIfEmpty
+                message: messageText
             )
-            await refresh()
+            // Discover payloads often omit the caller's pending application — keep one locally
+            // so this card leaves the join list and Challenges can open the matchup detail.
+            if applied.viewerJoinRelation(for: currentUserID) == .available, !currentUserID.isEmpty {
+                applied.applications.append(
+                    ChallengeApplication(
+                        id: "local-pending-\(challengeID)-\(currentUserID)",
+                        applicantID: currentUserID,
+                        displayName: currentDisplayName,
+                        message: messageText,
+                        createdAt: Date(),
+                        status: .pending
+                    )
+                )
+            }
+            await refresh(showBusy: false, force: true)
+            var merged = challenges.first(where: { $0.id == applied.id }) ?? applied
+            if merged.viewerJoinRelation(for: currentUserID) == .available {
+                merged.applications = applied.applications
+            } else if applied.viewerJoinRelation(for: currentUserID) != .available {
+                merged = applied
+            }
+            challengesStore.upsertCachedChallenge(merged)
+            if let index = challenges.firstIndex(where: { $0.id == merged.id }) {
+                challenges[index] = merged
+            } else {
+                challenges.append(merged)
+            }
             toastMessage = "Application sent"
         } catch {
             presentError(error)
@@ -542,6 +659,57 @@ final class ChallengesViewModel {
         activeWorkbenchChallengeID = challengeID
     }
 
+    /// Immediately release Workbench pin after a challenge trip is saved, before settle API returns.
+    /// Stops the 2s pin timer from restarting fishing / "Set your trip" while submit is in flight.
+    func releaseWorkbenchAfterTripSaved(
+        challengeID: String,
+        trip: TripSession?,
+        earlyExit: Bool
+    ) {
+        if activeWorkbenchChallengeID == challengeID {
+            clearWorkbenchBinding()
+        }
+        guard var challenge = challenges.first(where: { $0.id == challengeID })
+            ?? challengesStore.cachedChallenge(id: challengeID) else {
+            return
+        }
+
+        let participant = challenge.participant(userID: currentUserID)
+            ?? ChallengeParticipant(
+                id: currentUserID,
+                displayName: currentDisplayName,
+                role: .challenger,
+                joinedAt: Date(),
+                rulesConfirmedAt: nil,
+                tripID: nil,
+                submissionState: .notSubmitted,
+                submittedAt: nil,
+                recordedCatchCount: nil,
+                longestCatchCm: nil,
+                effectiveFishingSeconds: nil,
+                catchesPerHour: nil
+            )
+
+        var built = ChallengeScoring.buildSubmission(
+            participant: participant,
+            trip: trip,
+            challenge: challenge,
+            confirmEmpty: trip == nil
+        )
+        if earlyExit {
+            built.exitedEarly = true
+        }
+
+        if let index = challenge.participants.firstIndex(where: { $0.id == currentUserID }) {
+            challenge.participants[index] = built
+        } else {
+            challenge.participants.append(built)
+        }
+        challenge.viewerState = challenge.result == nil ? .awaitingOpponent : .completed
+        upsertLocal(challenge)
+        challengesStore.upsertCachedChallenge(challenge)
+    }
+
     func submitResults(challengeID: String, confirmEmpty: Bool) async {
         guard requireAuth() else { return }
         guard let challenge = challenges.first(where: { $0.id == challengeID })
@@ -666,7 +834,10 @@ final class ChallengesViewModel {
                 clearWorkbenchBinding()
             }
             upsertLocal(updated)
-            queueOutcome(for: updated, present: true)
+            // Early exit: no interim “waiting” popup. Final win/lose shows once result exists.
+            if updated.result != nil {
+                queueOutcome(for: updated, present: true)
+            }
             return updated
         } catch {
             presentError(error)
@@ -690,6 +861,10 @@ final class ChallengesViewModel {
                 queueOutcome(for: finished, present: true)
             }
         }
+    }
+
+    func challengeFromCache(id: String) -> FishingChallenge? {
+        challengesStore.cachedChallenge(id: id)
     }
 
     func fetchChallengeSnapshot(id: String) async -> FishingChallenge? {
@@ -764,22 +939,27 @@ final class ChallengesViewModel {
     }
 
     private func upsertLocal(_ challenge: FishingChallenge) {
-        if let index = challenges.firstIndex(where: { $0.id == challenge.id }) {
-            challenges[index] = challenge
+        let merged = preservingAvatarURLs(challenge)
+        if let index = challenges.firstIndex(where: { $0.id == merged.id }) {
+            challenges[index] = merged
         } else {
-            challenges.insert(challenge, at: 0)
+            challenges.insert(merged, at: 0)
         }
+        // Mutation came from the server — treat the in-memory list as fresh.
+        DataFreshnessGate.shared.markSuccess(.challengesList)
         reconcileWorkbenchBinding()
     }
 
     private func queueUnseenOutcomesIfNeeded() {
         let uid = currentUserID
         guard !uid.isEmpty else { return }
-        let unseen = completedChallengeRecords.first { challenge in
-            !hasShownOutcome(challenge.id)
+
+        // Only final settled results — never the interim early-exit waiting state.
+        if let finished = completedChallengeRecords.first(where: {
+            $0.result != nil && !hasShownOutcome($0.id)
+        }) {
+            queueOutcome(for: finished, present: pendingOutcomeChallengeID == nil)
         }
-        guard let unseen else { return }
-        queueOutcome(for: unseen, present: pendingOutcomeChallengeID == nil)
     }
 
     private func queueOutcome(for challenge: FishingChallenge, present: Bool) {

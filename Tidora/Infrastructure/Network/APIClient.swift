@@ -30,7 +30,7 @@ final class URLSessionAPIClient: APIClient {
         self.decoder.dateDecodingStrategy = .custom(Self.decodeFlexibleISO8601Date)
     }
 
-    private static func decodeFlexibleISO8601Date(
+    nonisolated private static func decodeFlexibleISO8601Date(
         _ decoder: Decoder
     ) throws -> Date {
         let container = try decoder.singleValueContainer()
@@ -159,7 +159,7 @@ final class URLSessionAPIClient: APIClient {
         }
     }
 
-    private static func describeDecodingError<T>(_ error: Error, type: T.Type) -> String {
+    nonisolated private static func describeDecodingError<T>(_ error: Error, type: T.Type) -> String {
         let prefix = "Failed to decode \(String(describing: type))"
         guard let decodingError = error as? DecodingError else {
             return "\(prefix): \(error.localizedDescription)"
@@ -179,7 +179,7 @@ final class URLSessionAPIClient: APIClient {
         }
     }
 
-    private static func codingPath(_ context: DecodingError.Context) -> String {
+    nonisolated private static func codingPath(_ context: DecodingError.Context) -> String {
         let path = context.codingPath.map(\.stringValue).joined(separator: ".")
         return path.isEmpty ? "(root)" : path
     }

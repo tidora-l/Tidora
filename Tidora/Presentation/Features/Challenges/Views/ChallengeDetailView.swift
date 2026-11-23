@@ -13,15 +13,20 @@ struct ChallengeDetailView: View {
     @State private var pulse = false
     @State private var confirmCancel = false
     @State private var confirmLeave = false
+    @State private var exitBusyKind: MatchupExitBusyKind?
     @State private var safetyTarget: ChallengeParticipant?
     @State private var catchesSheetTarget: ChallengeParticipant?
     @State private var catchesSheetAccent: Color = Color(red: 0.18, green: 0.42, blue: 0.92)
     @State private var catchesSheetItems: [ChallengeCatchItem] = []
     @State private var catchesSheetLoading = false
+    @State private var showApplicationsPopup = false
+    @State private var didRequestEmptyMatchupRefresh = false
+    @State private var didAutoEnterLiveFishing = false
 
     private var challenge: FishingChallenge? {
         viewModel.challenges.first { $0.id == challengeID }
             ?? viewModel.myChallenges.first { $0.id == challengeID }
+            ?? viewModel.challengeFromCache(id: challengeID)
     }
 
     var body: some View {
@@ -56,7 +61,10 @@ struct ChallengeDetailView: View {
         }
         .task {
             viewModel.refreshLocalAvatar()
-            await viewModel.refresh()
+            // Always refresh this challenge so participant avatar URLs stay current
+            // (including early-exit / awaiting-opponent log details).
+            _ = await viewModel.fetchChallengeSnapshot(id: challengeID)
+            await viewModel.refresh(showBusy: false, force: true)
         }
         .onAppear {
             withAnimation(.spring(response: 0.72, dampingFraction: 0.78)) {
@@ -65,14 +73,17 @@ struct ChallengeDetailView: View {
             withAnimation(.easeInOut(duration: 1.6).repeatForever(autoreverses: true)) {
                 pulse = true
             }
+            autoEnterLiveFishingIfNeeded(at: Date())
         }
         .onReceive(Timer.publish(every: 1, on: .main, in: .common).autoconnect()) { date in
             tick = date
+            refreshEmptyMatchupIfNeeded(at: date)
+            autoEnterLiveFishingIfNeeded(at: date)
         }
         .alert("Cancel challenge?", isPresented: $confirmCancel) {
             Button("Keep challenge", role: .cancel) {}
             Button("Cancel challenge", role: .destructive) {
-                Task { await viewModel.cancelChallenge(challengeID: challengeID) }
+                Task { await runMatchupExit(.cancelling) }
             }
         } message: {
             Text("This ends the matchup for everyone. You can create a new challenge afterward.")
@@ -80,11 +91,17 @@ struct ChallengeDetailView: View {
         .alert("Leave challenge?", isPresented: $confirmLeave) {
             Button("Stay", role: .cancel) {}
             Button("Leave", role: .destructive) {
-                Task { await viewModel.leaveChallenge(challengeID: challengeID) }
+                Task { await runMatchupExit(.leaving) }
             }
         } message: {
             Text("You will leave this matchup. You can only leave before you start fishing.")
         }
+        .overlay {
+            if let exitBusyKind {
+                matchupExitLoadingOverlay(exitBusyKind)
+            }
+        }
+        .allowsHitTesting(exitBusyKind == nil)
         // Transparent cover so the panel sits above the tab bar and reaches the screen edge.
         .fullScreenCover(item: $safetyTarget) { target in
             let kickAllowed = challenge.map { canKick(target, in: $0) } ?? false
@@ -141,7 +158,38 @@ struct ChallengeDetailView: View {
                 .zIndex(21)
             }
         }
+        .overlay {
+            if showApplicationsPopup, let challenge {
+                ChallengeApplicationsPopup(
+                    challenge: challenge,
+                    isBusy: viewModel.isBusy,
+                    currentUserID: viewModel.currentUserID,
+                    currentUserAvatar: viewModel.localAvatarImage,
+                    onAccept: { applicationID in
+                        Task {
+                            await viewModel.acceptApplication(
+                                challengeID: challenge.id,
+                                applicationID: applicationID
+                            )
+                            showApplicationsPopup = false
+                        }
+                    },
+                    onDecline: { applicationID in
+                        Task {
+                            await viewModel.declineApplication(
+                                challengeID: challenge.id,
+                                applicationID: applicationID
+                            )
+                        }
+                    },
+                    onClose: { showApplicationsPopup = false }
+                )
+                .transition(.opacity.combined(with: .scale(scale: 0.96)))
+                .zIndex(22)
+            }
+        }
         .animation(.easeInOut(duration: 0.2), value: catchesSheetTarget?.id)
+        .animation(.easeInOut(duration: 0.2), value: showApplicationsPopup)
         .alert(
             "Report received",
             isPresented: Binding(
@@ -153,6 +201,30 @@ struct ChallengeDetailView: View {
         } message: {
             Text(viewModel.reportAcceptedMessage ?? "")
         }
+    }
+
+    private func refreshEmptyMatchupIfNeeded(at date: Date) {
+        guard let challenge,
+              !challenge.isCancelled,
+              challenge.result == nil,
+              !challenge.isFull,
+              date >= challenge.startsAt,
+              !didRequestEmptyMatchupRefresh else { return }
+        didRequestEmptyMatchupRefresh = true
+        Task {
+            await viewModel.refresh(showBusy: false, force: true)
+        }
+    }
+
+    /// When the prep countdown hits zero, jump straight into match fishing (+ Set your trip).
+    private func autoEnterLiveFishingIfNeeded(at date: Date) {
+        guard !didAutoEnterLiveFishing else { return }
+        guard let challenge else { return }
+        guard challenge.participant(userID: viewModel.currentUserID) != nil else { return }
+        guard challenge.isFull else { return }
+        guard challenge.lifecycleStatus(at: date) == .live else { return }
+        didAutoEnterLiveFishing = true
+        viewModel.goToWorkbench(challengeID: challenge.id)
     }
 
     private func canKick(_ target: ChallengeParticipant, in challenge: FishingChallenge) -> Bool {
@@ -189,18 +261,15 @@ struct ChallengeDetailView: View {
 
                 if status == .completed, let result = challenge.result {
                     resultsCard(challenge, result: result)
+                } else if challenge.isAwaitingOpponentSettlement(for: viewModel.currentUserID, at: tick) {
+                    awaitingSettlementCard(challenge)
                 }
 
                 rulesCard(challenge)
 
-                if challenge.hostUserID == viewModel.currentUserID,
-                   !challenge.applications.filter({ $0.status == .pending }).isEmpty {
-                    applicationsCard(challenge)
-                }
-
                 actionsStack(challenge, status: status, me: me)
 
-                privacyNote
+                bottomNotes(challenge, status: status, me: me)
             }
             .padding(.horizontal, 16)
             .padding(.top, 8)
@@ -355,7 +424,7 @@ struct ChallengeDetailView: View {
                             allowsActions: manageEnabled && rightParticipant.id != viewModel.currentUserID
                         )
                     } else {
-                        openSeatColumn
+                        openSeatColumn(challenge)
                     }
                 }
                 .frame(maxWidth: .infinity)
@@ -363,7 +432,13 @@ struct ChallengeDetailView: View {
             }
 
             if waitingForOpponent {
-                Text("Waiting for an opponent to join")
+                let pendingCount = pendingApplicationCount(in: challenge)
+                let isHost = challenge.hostUserID == viewModel.currentUserID
+                Text(
+                    isHost && pendingCount > 0
+                        ? "Tap open slot to review \(pendingCount) join request\(pendingCount == 1 ? "" : "s")"
+                        : "Waiting for an opponent to join"
+                )
                     .font(.system(size: 13, weight: .medium))
                     .foregroundStyle(.white.opacity(0.62))
                     .opacity(pulse ? 1 : 0.55)
@@ -374,6 +449,18 @@ struct ChallengeDetailView: View {
             }
         }
         .padding(.top, 4)
+    }
+
+    private func pendingApplicationCount(in challenge: FishingChallenge) -> Int {
+        challenge.applications.filter { $0.status == .pending }.count
+    }
+
+    private func canReviewApplications(in challenge: FishingChallenge) -> Bool {
+        challenge.hostUserID == viewModel.currentUserID
+            && challenge.challenger == nil
+            && [ChallengeLifecycleStatus.recruiting, .upcoming].contains(
+                challenge.lifecycleStatus(at: tick)
+            )
     }
 
     private var vsBadge: some View {
@@ -391,27 +478,53 @@ struct ChallengeDetailView: View {
         case trailing
     }
 
-    private var openSeatColumn: some View {
-        VStack(spacing: 10) {
-            ZStack {
-                Circle()
-                    .stroke(
-                        WorkbenchTheme.mint.opacity(pulse ? 0.55 : 0.28),
-                        style: StrokeStyle(lineWidth: 2, dash: [5, 4])
-                    )
-                    .frame(width: 86, height: 86)
-                    .scaleEffect(pulse ? 1.04 : 1.0)
+    private func openSeatColumn(_ challenge: FishingChallenge) -> some View {
+        let pendingCount = pendingApplicationCount(in: challenge)
+        let canReview = canReviewApplications(in: challenge)
 
-                Circle()
-                    .fill(.white.opacity(0.08))
-                    .frame(width: 74, height: 74)
-                    .overlay(
-                        Circle().stroke(.white.opacity(0.18), lineWidth: 1.5)
-                    )
+        return VStack(spacing: 10) {
+            ZStack(alignment: .topTrailing) {
+                ZStack {
+                    Circle()
+                        .stroke(
+                            WorkbenchTheme.mint.opacity(pulse ? 0.55 : 0.28),
+                            style: StrokeStyle(lineWidth: 2, dash: [5, 4])
+                        )
+                        .frame(width: 86, height: 86)
+                        .scaleEffect(pulse ? 1.04 : 1.0)
 
-                Image(systemName: "plus")
-                    .font(.system(size: 26, weight: .bold))
-                    .foregroundStyle(WorkbenchTheme.mint.opacity(pulse ? 1 : 0.7))
+                    Circle()
+                        .fill(.white.opacity(0.08))
+                        .frame(width: 74, height: 74)
+                        .overlay(
+                            Circle().stroke(.white.opacity(0.18), lineWidth: 1.5)
+                        )
+
+                    Image(systemName: "plus")
+                        .font(.system(size: 26, weight: .bold))
+                        .foregroundStyle(WorkbenchTheme.mint.opacity(pulse ? 1 : 0.7))
+                }
+
+                if canReview, pendingCount > 0 {
+                    Text(pendingCount > 99 ? "99+" : "\(pendingCount)")
+                        .font(.system(size: pendingCount > 9 ? 10 : 11, weight: .bold))
+                        .foregroundStyle(.white)
+                        .padding(.horizontal, pendingCount > 9 ? 6 : 0)
+                        .frame(minWidth: 20, minHeight: 20)
+                        .background(Capsule().fill(Color(red: 0.92, green: 0.22, blue: 0.24)))
+                        .overlay(
+                            Capsule()
+                                .stroke(Color.white.opacity(0.92), lineWidth: 1.5)
+                        )
+                        .shadow(color: .black.opacity(0.22), radius: 3, y: 1)
+                        .offset(x: 2, y: -2)
+                        .accessibilityLabel("\(pendingCount) join requests")
+                }
+            }
+            .contentShape(Circle())
+            .onTapGesture {
+                guard canReview, pendingCount > 0 else { return }
+                showApplicationsPopup = true
             }
 
             Text("Open slot")
@@ -436,26 +549,36 @@ struct ChallengeDetailView: View {
         allowsActions: Bool
     ) -> some View {
         let name = participant?.displayName ?? role
-        return VStack(spacing: 10) {
-            Button {
-                guard allowsActions, let participant else { return }
-                withoutPresentationAnimation { safetyTarget = participant }
-            } label: {
-                ZStack {
-                    Circle()
-                        .stroke(WorkbenchTheme.mint.opacity(allowsActions ? 0.55 : 0.35), lineWidth: 2)
-                        .frame(width: 86, height: 86)
-                        .scaleEffect(pulse && isCurrentUser ? 1.06 : 1.0)
+        let presentation = viewModel.avatarPresentation(for: participant)
+        let avatar = ChallengeUserAvatar(
+            name: name,
+            localImage: presentation.localImage,
+            remoteURL: presentation.remoteURL,
+            size: 74,
+            fontSize: 22
+        )
+        .shadow(color: .black.opacity(0.25), radius: 10, y: 6)
 
-                    avatarView(
-                        name: name,
-                        image: isCurrentUser ? viewModel.localAvatarImage : nil
-                    )
+        return VStack(spacing: 10) {
+            ZStack {
+                Circle()
+                    .stroke(WorkbenchTheme.mint.opacity(allowsActions ? 0.55 : 0.35), lineWidth: 2)
+                    .frame(width: 86, height: 86)
+                    .scaleEffect(pulse && isCurrentUser ? 1.06 : 1.0)
+
+                if allowsActions, let participant {
+                    Button {
+                        withoutPresentationAnimation { safetyTarget = participant }
+                    } label: {
+                        avatar
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("Opponent actions")
+                } else {
+                    avatar
+                        .accessibilityLabel(name)
                 }
             }
-            .buttonStyle(.plain)
-            .disabled(!allowsActions)
-            .accessibilityLabel(allowsActions ? "Opponent actions" : name)
 
             Text(name)
                 .font(.system(size: 14, weight: .semibold))
@@ -470,34 +593,6 @@ struct ChallengeDetailView: View {
         }
         .opacity(heroAppeared ? 1 : 0)
         .offset(x: heroAppeared ? 0 : (side == .leading ? -18 : 18))
-    }
-
-    private func avatarView(name: String, image: UIImage?) -> some View {
-        Group {
-            if let image {
-                Image(uiImage: image)
-                    .resizable()
-                    .scaledToFill()
-            } else {
-                ZStack {
-                    LinearGradient(
-                        colors: [
-                            Color(red: 0.18, green: 0.42, blue: 0.48),
-                            WorkbenchTheme.deepSea,
-                        ],
-                        startPoint: .topLeading,
-                        endPoint: .bottomTrailing
-                    )
-                    Text(initials(name))
-                        .font(.system(size: 22, weight: .bold, design: .rounded))
-                        .foregroundStyle(.white)
-                }
-            }
-        }
-        .frame(width: 74, height: 74)
-        .clipShape(Circle())
-        .overlay(Circle().stroke(.white.opacity(0.22), lineWidth: 1.5))
-        .shadow(color: .black.opacity(0.25), radius: 10, y: 6)
     }
 
     private func heroCountdownLabel(_ status: ChallengeLifecycleStatus) -> String {
@@ -530,44 +625,13 @@ struct ChallengeDetailView: View {
     }
 
     private func rulesCard(_ challenge: FishingChallenge) -> some View {
-        VStack(alignment: .leading, spacing: 14) {
+        let items = ruleChipItems(for: challenge)
+        return VStack(alignment: .leading, spacing: 14) {
             sectionTitle("Rules")
 
-            LazyVGrid(
-                columns: [GridItem(.flexible(), spacing: 10), GridItem(.flexible(), spacing: 10)],
-                spacing: 10
-            ) {
-                ruleChip(title: "Win by", value: challenge.winRule.title)
-                ruleChip(title: "Join", value: challenge.joinMode.title)
-                ruleChip(
-                    title: "Species",
-                    value: challenge.speciesScope == .anySpecies
-                        ? "Any species"
-                        : (challenge.speciesNames.joined(separator: ", ").isEmpty
-                            ? "Specified"
-                            : challenge.speciesNames.joined(separator: ", ")),
-                    fullWidth: true
-                )
-                ruleChip(
-                    title: "Method",
-                    value: challenge.locksMethod
-                        ? (challenge.requiredMethodName ?? "Locked")
-                        : "Angler choice"
-                )
-                ruleChip(
-                    title: "Bait",
-                    value: {
-                        if let id = challenge.requiredBaitCategoryID,
-                           let category = BaitCategory(rawValue: id) {
-                            return category.title
-                        }
-                        return challenge.locksBait ? "Locked" : "Angler choice"
-                    }()
-                )
-                ruleChip(title: "Photos", value: photoRequirementText(challenge), fullWidth: true)
-            }
+            ChallengeRulesChipGrid(items: items)
 
-            Text("Pause time does not extend the shared deadline. Only catches inside the window and linked to this challenge count as recorded catches.")
+            Text("Pauses don’t extend the deadline. Only catches logged in this window count.")
                 .font(.system(size: 12))
                 .foregroundStyle(WorkbenchTheme.secondary)
                 .fixedSize(horizontal: false, vertical: true)
@@ -576,88 +640,32 @@ struct ChallengeDetailView: View {
         .challengePanel()
     }
 
-    private func ruleChip(title: String, value: String, fullWidth: Bool = false) -> some View {
-        VStack(alignment: .leading, spacing: 4) {
-            Text(title.uppercased())
-                .font(.system(size: 10, weight: .semibold))
-                .tracking(0.5)
-                .foregroundStyle(WorkbenchTheme.secondary)
-            Text(value)
-                .font(.system(size: 14, weight: .semibold))
-                .foregroundStyle(WorkbenchTheme.ink)
-                .fixedSize(horizontal: false, vertical: true)
-        }
-        .padding(12)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(WorkbenchTheme.pageBackground.opacity(0.75))
-        .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
-        .gridCellColumns(fullWidth ? 2 : 1)
-    }
-
-    private func applicationsCard(_ challenge: FishingChallenge) -> some View {
-        let pending = challenge.applications.filter { $0.status == .pending }
-        return VStack(alignment: .leading, spacing: 14) {
-            sectionTitle("Applications")
-            ForEach(pending) { application in
-                VStack(alignment: .leading, spacing: 10) {
-                    HStack {
-                        Text(application.displayName)
-                            .font(.system(size: 15, weight: .semibold))
-                        Spacer()
-                        Text("Pending")
-                            .font(.system(size: 11, weight: .semibold))
-                            .foregroundStyle(WorkbenchTheme.amber)
-                    }
-                    if let message = application.message, !message.isEmpty {
-                        Text(message)
-                            .font(.system(size: 13))
-                            .foregroundStyle(WorkbenchTheme.secondary)
-                    }
-                    HStack(spacing: 10) {
-                        Button {
-                            Task {
-                                await viewModel.acceptApplication(
-                                    challengeID: challenge.id,
-                                    applicationID: application.id
-                                )
-                            }
-                        } label: {
-                            Text("Accept")
-                                .font(.system(size: 14, weight: .semibold))
-                                .foregroundStyle(.white)
-                                .frame(maxWidth: .infinity)
-                                .padding(.vertical, 11)
-                                .background(WorkbenchTheme.deepSea)
-                                .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
-                        }
-                        .buttonStyle(.plain)
-
-                        Button {
-                            Task {
-                                await viewModel.declineApplication(
-                                    challengeID: challenge.id,
-                                    applicationID: application.id
-                                )
-                            }
-                        } label: {
-                            Text("Decline")
-                                .font(.system(size: 14, weight: .semibold))
-                                .foregroundStyle(WorkbenchTheme.deepSea)
-                                .frame(maxWidth: .infinity)
-                                .padding(.vertical, 11)
-                                .background(WorkbenchTheme.pageBackground)
-                                .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
-                        }
-                        .buttonStyle(.plain)
-                    }
-                }
-                .padding(14)
-                .background(WorkbenchTheme.pageBackground.opacity(0.7))
-                .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+    private func ruleChipItems(for challenge: FishingChallenge) -> [ChallengeRuleChipItem] {
+        let speciesValue: String = {
+            if challenge.speciesScope == .anySpecies { return "Any species" }
+            let names = challenge.speciesNames.joined(separator: ", ")
+            return names.isEmpty ? "Specified" : names
+        }()
+        let baitValue: String = {
+            if let id = challenge.requiredBaitCategoryID,
+               let category = BaitCategory(rawValue: id) {
+                return category.title
             }
-        }
-        .padding(18)
-        .challengePanel()
+            return challenge.locksBait ? "Locked" : "Angler choice"
+        }()
+        return [
+            .init(title: "Win by", value: challenge.winRule.title),
+            .init(title: "Join", value: challenge.joinMode.title),
+            .init(title: "Species", value: speciesValue),
+            .init(
+                title: "Method",
+                value: challenge.locksMethod
+                    ? (challenge.requiredMethodName ?? "Locked")
+                    : "Angler choice"
+            ),
+            .init(title: "Bait", value: baitValue),
+            .init(title: "Photos", value: photoRequirementText(challenge))
+        ]
     }
 
     @ViewBuilder
@@ -667,57 +675,66 @@ struct ChallengeDetailView: View {
         me: ChallengeParticipant?
     ) -> some View {
         VStack(spacing: 10) {
-            if let me,
-               me.rulesConfirmedAt == nil,
-               [ChallengeLifecycleStatus.upcoming, .recruiting, .live].contains(status) {
-                primaryButton("Confirm rules") {
-                    Task { await viewModel.confirmRules(challengeID: challenge.id) }
-                }
-            }
+            // Live matchups auto-enter Workbench fishing when the start countdown ends.
+            // No manual "Start Fishing" step on the prep screen.
 
-            if status == .live, me != nil, challenge.isFull {
-                Button {
-                    viewModel.goToWorkbench(challengeID: challenge.id)
-                } label: {
-                    VStack(spacing: 4) {
-                        Text("Start fishing")
-                            .font(.system(size: 16, weight: .semibold))
-                        Text("Open Workbench and begin your challenge trip.")
-                            .font(.system(size: 12, weight: .medium))
-                            .opacity(0.8)
-                    }
-                    .foregroundStyle(WorkbenchTheme.ink)
-                    .frame(maxWidth: .infinity)
-                    .padding(.vertical, 14)
-                    .background(WorkbenchTheme.mint)
-                    .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
-                }
-                .buttonStyle(.plain)
-            } else if status == .live, me != nil, !challenge.isFull {
-                Text("Waiting for your opponent to join before fishing starts.")
-                    .font(.system(size: 13))
-                    .foregroundStyle(WorkbenchTheme.secondary)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(12)
-                    .background(WorkbenchTheme.pageBackground)
-                    .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
-            }
-
-            if status == .awaitingResults
+            if challenge.isFull,
+               status == .awaitingResults
                 || (tick > challenge.endsAt && status != .completed && status != .cancelled) {
                 submitCard(challenge, me: me)
             }
 
-            if challenge.canHostCancel(userID: viewModel.currentUserID) {
-                destructiveButton("Cancel challenge") {
+            // Manual cancel remains available before start; after start with no opponent,
+            // the server cancels the empty matchup automatically.
+            if challenge.canHostCancel(userID: viewModel.currentUserID),
+               challenge.isFull || tick < challenge.startsAt {
+                destructiveButton(
+                    title: "Cancel challenge",
+                    loadingTitle: "Cancelling…",
+                    isLoading: exitBusyKind == .cancelling
+                ) {
                     confirmCancel = true
                 }
             } else if challenge.canChallengerLeave(userID: viewModel.currentUserID) {
-                destructiveButton("Leave challenge") {
+                destructiveButton(
+                    title: "Leave challenge",
+                    loadingTitle: "Leaving…",
+                    isLoading: exitBusyKind == .leaving
+                ) {
                     confirmLeave = true
                 }
             }
         }
+    }
+
+    private enum MatchupExitBusyKind {
+        case cancelling
+        case leaving
+
+        var overlayTitle: String {
+            switch self {
+            case .cancelling: return "Cancelling matchup…"
+            case .leaving: return "Leaving matchup…"
+            }
+        }
+    }
+
+    private func runMatchupExit(_ kind: MatchupExitBusyKind) async {
+        guard exitBusyKind == nil else { return }
+        exitBusyKind = kind
+        defer { exitBusyKind = nil }
+        switch kind {
+        case .cancelling:
+            await viewModel.cancelChallenge(challengeID: challengeID)
+        case .leaving:
+            await viewModel.leaveChallenge(challengeID: challengeID)
+        }
+    }
+
+    private func matchupExitLoadingOverlay(_ kind: MatchupExitBusyKind) -> some View {
+        PageLoadingOverlay(message: kind.overlayTitle, size: 112)
+            .transition(.opacity)
+            .animation(.easeInOut(duration: 0.18), value: exitBusyKind != nil)
     }
 
     private func submitCard(_ challenge: FishingChallenge, me: ChallengeParticipant?) -> some View {
@@ -772,6 +789,49 @@ struct ChallengeDetailView: View {
 
     private var hostBlue: Color { Color(red: 0.18, green: 0.42, blue: 0.92) }
     private var challengerRed: Color { Color(red: 0.90, green: 0.28, blue: 0.30) }
+
+    private func awaitingSettlementCard(_ challenge: FishingChallenge) -> some View {
+        let me = challenge.participant(userID: viewModel.currentUserID)
+        return VStack(alignment: .leading, spacing: 12) {
+            sectionTitle("Awaiting settlement")
+            Text("You left early. Your score is locked while your opponent keeps fishing. Final PK result appears when the shared window ends or they also exit.")
+                .font(.system(size: 13))
+                .foregroundStyle(WorkbenchTheme.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+
+            HStack(spacing: 10) {
+                VStack(alignment: .leading, spacing: 4) {
+                    Text("YOUR SCORE")
+                        .font(.system(size: 10, weight: .semibold))
+                        .tracking(0.5)
+                        .foregroundStyle(WorkbenchTheme.secondary)
+                    Text(ChallengeFormatting.catchLabel(me?.recordedCatchCount))
+                        .font(.system(size: 18, weight: .bold, design: .rounded))
+                        .foregroundStyle(WorkbenchTheme.ink)
+                }
+                .padding(12)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .background(WorkbenchTheme.pageBackground.opacity(0.75))
+                .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+
+                VStack(alignment: .leading, spacing: 4) {
+                    Text("WINDOW ENDS")
+                        .font(.system(size: 10, weight: .semibold))
+                        .tracking(0.5)
+                        .foregroundStyle(WorkbenchTheme.secondary)
+                    Text(viewModel.countdownText(until: challenge.endsAt, now: tick))
+                        .font(.system(size: 18, weight: .bold, design: .monospaced))
+                        .foregroundStyle(WorkbenchTheme.amber)
+                }
+                .padding(12)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .background(WorkbenchTheme.pageBackground.opacity(0.75))
+                .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+            }
+        }
+        .padding(18)
+        .challengePanel()
+    }
 
     private func resultsCard(_ challenge: FishingChallenge, result: ChallengeResultSnapshot) -> some View {
         let host = challenge.host
@@ -1146,11 +1206,35 @@ struct ChallengeDetailView: View {
         return values
     }
 
-    private var privacyNote: some View {
-        Text("Participating shares this challenge’s recorded-catch score, and any verification photos you attach, with your opponent. Your broader personal log stays private.")
-            .font(.system(size: 12))
-            .foregroundStyle(WorkbenchTheme.secondary)
-            .padding(.horizontal, 4)
+    private func bottomNotes(
+        _ challenge: FishingChallenge,
+        status: ChallengeLifecycleStatus,
+        me: ChallengeParticipant?
+    ) -> some View {
+        let showEmptySeatNote = !challenge.isFull
+            && me != nil
+            && [ChallengeLifecycleStatus.live, .upcoming, .recruiting].contains(status)
+
+        return VStack(alignment: .leading, spacing: 6) {
+            if showEmptySeatNote {
+                Text(
+                    tick >= challenge.startsAt
+                        ? "No opponent joined — this matchup cancels automatically."
+                        : "No opponent by start time — this matchup cancels automatically."
+                )
+                .font(.system(size: 12))
+                .foregroundStyle(WorkbenchTheme.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+            }
+
+            Text("Scores and catch photos are shared with your opponent. Your personal log stays private.")
+                .font(.system(size: 12))
+                .foregroundStyle(WorkbenchTheme.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.horizontal, 4)
+        .padding(.top, 4)
     }
 
     private func sectionTitle(_ text: String) -> some View {
@@ -1185,23 +1269,30 @@ struct ChallengeDetailView: View {
         .buttonStyle(.plain)
     }
 
-    private func destructiveButton(_ title: String, action: @escaping () -> Void) -> some View {
+    private func destructiveButton(
+        title: String,
+        loadingTitle: String,
+        isLoading: Bool,
+        action: @escaping () -> Void
+    ) -> some View {
         Button(action: action) {
-            Text(title)
-                .font(.system(size: 14, weight: .semibold))
-                .foregroundStyle(Color(red: 0.72, green: 0.22, blue: 0.2))
-                .frame(maxWidth: .infinity)
-                .padding(.vertical, 12)
-                .background(Color(red: 0.72, green: 0.22, blue: 0.2).opacity(0.1))
-                .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+            HStack(spacing: 8) {
+                if isLoading {
+                    ProgressView()
+                        .controlSize(.small)
+                        .tint(Color(red: 0.72, green: 0.22, blue: 0.2))
+                }
+                Text(isLoading ? loadingTitle : title)
+                    .font(.system(size: 14, weight: .semibold))
+                    .foregroundStyle(Color(red: 0.72, green: 0.22, blue: 0.2))
+            }
+            .frame(maxWidth: .infinity)
+            .padding(.vertical, 12)
+            .background(Color(red: 0.72, green: 0.22, blue: 0.2).opacity(isLoading ? 0.16 : 0.1))
+            .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
         }
         .buttonStyle(.plain)
-        .disabled(viewModel.isBusy)
-    }
-
-    private func initials(_ name: String) -> String {
-        let parts = name.split(separator: " ").prefix(2).compactMap { $0.first.map(String.init) }
-        return parts.isEmpty ? "?" : parts.joined().uppercased()
+        .disabled(viewModel.isBusy || exitBusyKind != nil)
     }
 
     private func photoRequirementText(_ challenge: FishingChallenge) -> String {

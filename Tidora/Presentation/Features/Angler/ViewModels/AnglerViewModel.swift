@@ -1,12 +1,15 @@
 import Foundation
 import Observation
+import Photos
 import UIKit
 
 @Observable
 @MainActor
 final class AnglerViewModel {
     private(set) var measurementSystem: MeasurementSystemPreference
+    private(set) var saveCatchPhotosToAlbum = false
     private(set) var displayName: String = "Guest angler"
+    private(set) var signature: String = ""
     private(set) var accountEmail: String = ""
     private(set) var isSignedIn = false
     private(set) var avatarImage: UIImage?
@@ -40,7 +43,9 @@ final class AnglerViewModel {
     var onSyncCompleted: (() -> Void)?
     var onOpenWorkbench: (() -> Void)?
 
-    private let localNameKey = PreferenceKey.localAnglerDisplayName
+    private let localNameKey = AppPreferenceKey.localAnglerDisplayName
+    private let localSignatureKey = AppPreferenceKey.localAnglerSignature
+    static let signatureMaxLength = 23
     private let localAvatarFile = "angler_avatar.jpg"
     private let localHomeBackgroundFile = "angler_home_background.jpg"
 
@@ -67,6 +72,7 @@ final class AnglerViewModel {
         self.privacyURL = privacyURL
         self.supportURL = supportURL
         self.measurementSystem = MeasurementSystemPreference.resolved(from: preferences)
+        self.saveCatchPhotosToAlbum = preferences.bool(forKey: AppPreferenceKey.saveCatchPhotosToAlbum)
         refresh()
     }
 
@@ -85,19 +91,35 @@ final class AnglerViewModel {
     }
 
     func onAppear() {
+        // Local chrome is cheap; remote extras are gated by TTL so tab switches stay snappy.
         refresh()
         Task {
-            await loadBlockedUsers()
-            await hydrateCoverFromServerIfNeeded()
+            await loadBlockedUsers(force: false)
+            await hydrateCoverFromServerIfNeeded(force: false)
         }
     }
 
     func refresh() {
         measurementSystem = MeasurementSystemPreference.resolved(from: preferences)
+        saveCatchPhotosToAlbum = preferences.bool(forKey: AppPreferenceKey.saveCatchPhotosToAlbum)
         refreshAccount()
         refreshAvatar()
         refreshHomeBackground()
         refreshAtlas()
+    }
+
+    /// Pull-to-refresh: local profile plus the latest cloud trips, blocks, cover, and avatar.
+    func refreshFromPull() async {
+        refresh()
+        guard isSignedIn else { return }
+        do {
+            try await cloudSync.syncNow()
+            refreshAtlas()
+        } catch {
+            statusMessage = error.localizedDescription
+        }
+        await loadBlockedUsers(force: true)
+        await refreshRemoteProfileAssets()
     }
 
     func refreshAccount() {
@@ -118,14 +140,33 @@ final class AnglerViewModel {
             let local = preferences.string(forKey: localNameKey)?.trimmingCharacters(in: .whitespacesAndNewlines)
             displayName = (local?.isEmpty == false) ? local! : "Guest angler"
         }
+        let localSignature = Self.normalizedSignature(
+            preferences.string(forKey: localSignatureKey)
+        )
+        if !localSignature.isEmpty {
+            signature = localSignature
+        } else if let profile = authProfileStore.profile {
+            signature = Self.normalizedSignature(profile.signature)
+        } else {
+            signature = ""
+        }
     }
 
     func setMeasurementSystem(_ system: MeasurementSystemPreference) {
         measurementSystem = system
-        preferences.setString(system.rawValue, forKey: PreferenceKey.measurementSystem)
+        preferences.setString(system.rawValue, forKey: AppPreferenceKey.measurementSystem)
     }
 
-    func saveLocalProfile(displayName rawName: String, avatarJPEGData: Data?) {
+    func setSaveCatchPhotosToAlbum(_ enabled: Bool) {
+        saveCatchPhotosToAlbum = enabled
+        preferences.setBool(enabled, forKey: AppPreferenceKey.saveCatchPhotosToAlbum)
+        guard enabled else { return }
+        Task {
+            _ = await PHPhotoLibrary.requestAuthorization(for: .addOnly)
+        }
+    }
+
+    func saveLocalProfile(displayName rawName: String, signature rawSignature: String, avatarJPEGData: Data?) {
         let trimmed = rawName.trimmingCharacters(in: .whitespacesAndNewlines)
         if trimmed.isEmpty {
             preferences.setString(nil, forKey: localNameKey)
@@ -133,19 +174,44 @@ final class AnglerViewModel {
             preferences.setString(trimmed, forKey: localNameKey)
         }
 
+        let nextSignature = Self.normalizedSignature(rawSignature)
+        if nextSignature.isEmpty {
+            preferences.setString(nil, forKey: localSignatureKey)
+        } else {
+            preferences.setString(nextSignature, forKey: localSignatureKey)
+        }
+
         if let avatarJPEGData {
             let url = avatarFileURL()
             try? avatarJPEGData.write(to: url, options: .atomic)
+            Task { await uploadAvatarToServer(avatarJPEGData) }
         }
 
         refreshAccount()
         refreshAvatar()
         showEditProfile = false
+
+        if isSignedIn {
+            Task {
+                await uploadProfileToServer(
+                    displayName: trimmed.isEmpty ? nil : trimmed,
+                    signature: nextSignature
+                )
+            }
+        }
+    }
+
+    static func normalizedSignature(_ raw: String?) -> String {
+        let trimmed = (raw ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return "" }
+        if trimmed.count <= signatureMaxLength { return trimmed }
+        return String(trimmed.prefix(signatureMaxLength))
     }
 
     func clearLocalAvatar() {
         try? FileManager.default.removeItem(at: avatarFileURL())
         refreshAvatar()
+        Task { await clearAvatarOnServer() }
     }
 
     func setHomeBackground(_ jpegData: Data) {
@@ -172,6 +238,12 @@ final class AnglerViewModel {
             do {
                 try await cloudSync.syncNow()
                 statusMessage = "Cloud sync complete."
+                DataFreshnessGate.shared.invalidate(
+                    .spotsTrips,
+                    .insightsTrips,
+                    .challengesList,
+                    .stories
+                )
                 onSyncCompleted?()
                 refreshAtlas()
             } catch {
@@ -245,7 +317,7 @@ final class AnglerViewModel {
         statusMessage = "Local trip records cleared on this iPhone."
     }
 
-    func loadBlockedUsers() async {
+    func loadBlockedUsers(force: Bool = true) async {
         guard isSignedIn else {
             blockedUsers = []
             return
@@ -255,6 +327,14 @@ final class AnglerViewModel {
             return
         }
         guard !isLoadingBlockedUsers else { return }
+        let gate = DataFreshnessGate.shared
+        guard gate.begin(
+            .anglerBlockedUsers,
+            ttl: DataFreshnessGate.TTL.anglerRemote,
+            force: force || blockedUsers.isEmpty
+        ) else {
+            return
+        }
         isLoadingBlockedUsers = true
         defer { isLoadingBlockedUsers = false }
         do {
@@ -263,7 +343,9 @@ final class AnglerViewModel {
                     ($0.user.displayName.localizedCaseInsensitiveCompare($1.user.displayName))
                         == .orderedAscending
                 }
+            gate.end(.anglerBlockedUsers, success: true)
         } catch {
+            gate.end(.anglerBlockedUsers, success: false)
             statusMessage = error.localizedDescription
             AppLogger.error("Load blocked users failed: \(error.localizedDescription)")
         }
@@ -361,10 +443,106 @@ final class AnglerViewModel {
         }
     }
 
+    private func uploadProfileToServer(displayName: String?, signature: String) async {
+        guard isSignedIn else { return }
+        do {
+            let user = try await authRemote.updateProfile(
+                displayName: displayName,
+                signature: signature
+            )
+            applyRemoteProfileFields(user)
+        } catch {
+            statusMessage = error.localizedDescription
+        }
+    }
+
+    private func uploadAvatarToServer(_ jpegData: Data) async {
+        guard isSignedIn else { return }
+        do {
+            let objectPath = try await SupabaseStorageClient.shared.uploadJPEG(
+                jpegData,
+                folder: .images,
+                fileName: "avatar_\(UUID().uuidString).jpg"
+            )
+            let publicURL = SupabaseStorageClient.shared.publicURL(for: objectPath)?.absoluteString
+            _ = try await authRemote.updateAvatar(objectPath: objectPath, publicURL: publicURL)
+            let fingerprint = "\(jpegData.count)-\(jpegData.prefix(32).map { String(format: "%02x", $0) }.joined())"
+            preferences.setString(fingerprint, forKey: "challenge.localAvatarSyncedFingerprint")
+        } catch {
+            statusMessage = error.localizedDescription
+        }
+    }
+
+    private func applyRemoteProfileFields(_ user: AuthUserDTO) {
+        let remoteSignature = Self.normalizedSignature(user.signature)
+        if remoteSignature.isEmpty {
+            preferences.setString(nil, forKey: localSignatureKey)
+        } else {
+            preferences.setString(remoteSignature, forKey: localSignatureKey)
+        }
+        try? authProfileStore.save(
+            AuthUserProfile(
+                id: user.id,
+                email: user.email,
+                displayName: user.displayName,
+                signature: remoteSignature.isEmpty ? nil : remoteSignature
+            )
+        )
+        refreshAccount()
+    }
+
+    private func clearAvatarOnServer() async {
+        guard isSignedIn else { return }
+        do {
+            _ = try await authRemote.updateAvatar(objectPath: nil, publicURL: nil)
+            preferences.setString(nil, forKey: "challenge.localAvatarSyncedFingerprint")
+        } catch {
+            statusMessage = error.localizedDescription
+        }
+    }
+
+    /// Pulls the saved cover and avatar URLs into the local cache.
+    private func refreshRemoteProfileAssets() async {
+        guard isSignedIn else { return }
+        do {
+            let user = try await authRemote.me()
+            applyRemoteProfileFields(user)
+            if let urlString = user.coverPublicURL?.trimmingCharacters(in: .whitespacesAndNewlines),
+               !urlString.isEmpty,
+               let url = URL(string: urlString) {
+                let image = try await KingfisherImageCacheBootstrap.retrieveImage(from: url)
+                if let jpeg = ImageCompressor.jpegData(from: image, options: .cover) {
+                    try? jpeg.write(to: homeBackgroundFileURL(), options: .atomic)
+                    refreshHomeBackground()
+                }
+            }
+            if let urlString = user.avatarPublicURL?.trimmingCharacters(in: .whitespacesAndNewlines),
+               !urlString.isEmpty,
+               let url = URL(string: urlString) {
+                let image = try await KingfisherImageCacheBootstrap.retrieveImage(from: url)
+                if let jpeg = ImageCompressor.jpegData(from: image, options: .profile) {
+                    try? jpeg.write(to: avatarFileURL(), options: .atomic)
+                    refreshAvatar()
+                }
+            }
+        } catch {
+            AppLogger.error("Profile refresh failed: \(error.localizedDescription)")
+        }
+    }
+
     /// When this device has no local cover cache, pull the account cover from the server.
-    private func hydrateCoverFromServerIfNeeded() async {
+    private func hydrateCoverFromServerIfNeeded(force: Bool = false) async {
         guard isSignedIn else { return }
         if FileManager.default.fileExists(atPath: homeBackgroundFileURL().path) {
+            DataFreshnessGate.shared.markSuccess(.anglerCoverHydrate)
+            return
+        }
+        let gate = DataFreshnessGate.shared
+        guard gate.begin(
+            .anglerCoverHydrate,
+            ttl: DataFreshnessGate.TTL.anglerRemote,
+            force: force
+        ) else {
             return
         }
         do {
@@ -373,16 +551,20 @@ final class AnglerViewModel {
                 let urlString = user.coverPublicURL,
                 let url = URL(string: urlString)
             else {
+                gate.end(.anglerCoverHydrate, success: true)
                 return
             }
             // Prefer Kingfisher disk/memory cache keyed by the Supabase public URL.
             let image = try await KingfisherImageCacheBootstrap.retrieveImage(from: url)
             guard let jpeg = ImageCompressor.jpegData(from: image, options: .cover) else {
+                gate.end(.anglerCoverHydrate, success: false)
                 return
             }
             try? jpeg.write(to: homeBackgroundFileURL(), options: .atomic)
             refreshHomeBackground()
+            gate.end(.anglerCoverHydrate, success: true)
         } catch {
+            gate.end(.anglerCoverHydrate, success: false)
             // Soft failure — cover is optional chrome.
         }
     }

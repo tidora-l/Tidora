@@ -86,6 +86,18 @@ enum ChallengeLifecycleStatus: String, Codable, Equatable {
     }
 }
 
+/// Server-owned, viewer-relative match state from `/api/challenges/*`.
+enum ChallengeViewerState: String, Codable, Equatable {
+    case none
+    case recruiting
+    case upcoming
+    case fishing
+    case awaitingOpponent
+    case awaitingResults
+    case completed
+    case cancelled
+}
+
 enum ChallengeParticipantRole: String, Codable, Equatable {
     case host
     case challenger
@@ -100,6 +112,7 @@ enum ChallengeSubmissionState: String, Codable, Equatable {
 struct ChallengeParticipant: Codable, Equatable, Identifiable {
     var id: String
     var displayName: String
+    var avatarURL: String? = nil
     var role: ChallengeParticipantRole
     var joinedAt: Date
     var rulesConfirmedAt: Date?
@@ -114,6 +127,8 @@ struct ChallengeParticipant: Codable, Equatable, Identifiable {
     var methodSummary: String? = nil
     var baitSummary: String? = nil
     var weatherSummary: String? = nil
+    /// True when this angler locked their score by exiting before the shared window ended.
+    var exitedEarly: Bool = false
 
     var hasConfirmedRules: Bool { rulesConfirmedAt != nil }
 
@@ -125,12 +140,79 @@ struct ChallengeParticipant: Codable, Equatable, Identifiable {
     var hasStartedFishing: Bool {
         tripID != nil || isSubmitted
     }
+
+    enum CodingKeys: String, CodingKey {
+        case id, displayName, avatarURL, role, joinedAt, rulesConfirmedAt, tripID
+        case submissionState, submittedAt, recordedCatchCount, longestCatchCm
+        case effectiveFishingSeconds, catchesPerHour
+        case methodSummary, baitSummary, weatherSummary, exitedEarly
+    }
+
+    init(
+        id: String,
+        displayName: String,
+        avatarURL: String? = nil,
+        role: ChallengeParticipantRole,
+        joinedAt: Date,
+        rulesConfirmedAt: Date?,
+        tripID: String?,
+        submissionState: ChallengeSubmissionState,
+        submittedAt: Date?,
+        recordedCatchCount: Int?,
+        longestCatchCm: Double?,
+        effectiveFishingSeconds: TimeInterval?,
+        catchesPerHour: Double?,
+        methodSummary: String? = nil,
+        baitSummary: String? = nil,
+        weatherSummary: String? = nil,
+        exitedEarly: Bool = false
+    ) {
+        self.id = id
+        self.displayName = displayName
+        self.avatarURL = avatarURL
+        self.role = role
+        self.joinedAt = joinedAt
+        self.rulesConfirmedAt = rulesConfirmedAt
+        self.tripID = tripID
+        self.submissionState = submissionState
+        self.submittedAt = submittedAt
+        self.recordedCatchCount = recordedCatchCount
+        self.longestCatchCm = longestCatchCm
+        self.effectiveFishingSeconds = effectiveFishingSeconds
+        self.catchesPerHour = catchesPerHour
+        self.methodSummary = methodSummary
+        self.baitSummary = baitSummary
+        self.weatherSummary = weatherSummary
+        self.exitedEarly = exitedEarly
+    }
+
+    init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        id = try container.decode(String.self, forKey: .id)
+        displayName = try container.decode(String.self, forKey: .displayName)
+        avatarURL = try container.decodeIfPresent(String.self, forKey: .avatarURL)
+        role = try container.decode(ChallengeParticipantRole.self, forKey: .role)
+        joinedAt = try container.decode(Date.self, forKey: .joinedAt)
+        rulesConfirmedAt = try container.decodeIfPresent(Date.self, forKey: .rulesConfirmedAt)
+        tripID = try container.decodeIfPresent(String.self, forKey: .tripID)
+        submissionState = try container.decode(ChallengeSubmissionState.self, forKey: .submissionState)
+        submittedAt = try container.decodeIfPresent(Date.self, forKey: .submittedAt)
+        recordedCatchCount = try container.decodeIfPresent(Int.self, forKey: .recordedCatchCount)
+        longestCatchCm = try container.decodeIfPresent(Double.self, forKey: .longestCatchCm)
+        effectiveFishingSeconds = try container.decodeIfPresent(TimeInterval.self, forKey: .effectiveFishingSeconds)
+        catchesPerHour = try container.decodeIfPresent(Double.self, forKey: .catchesPerHour)
+        methodSummary = try container.decodeIfPresent(String.self, forKey: .methodSummary)
+        baitSummary = try container.decodeIfPresent(String.self, forKey: .baitSummary)
+        weatherSummary = try container.decodeIfPresent(String.self, forKey: .weatherSummary)
+        exitedEarly = try container.decodeIfPresent(Bool.self, forKey: .exitedEarly) ?? false
+    }
 }
 
 struct ChallengeApplication: Codable, Equatable, Identifiable {
     var id: String
     var applicantID: String
     var displayName: String
+    var avatarURL: String? = nil
     var message: String?
     var createdAt: Date
     var status: ChallengeApplicationStatus
@@ -216,6 +298,10 @@ struct FishingChallenge: Codable, Equatable, Identifiable {
     var createdAt: Date
     var updatedAt: Date
     var isCancelled: Bool
+    /// Present when loaded from API — authoritative match window/result state.
+    var lifecycleStatusValue: ChallengeLifecycleStatus? = nil
+    /// Present when loaded from API — authoritative viewer-relative state.
+    var viewerState: ChallengeViewerState? = nil
 
     var locksMethod: Bool {
         !(requiredMethodName?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ?? true)
@@ -233,6 +319,8 @@ struct FishingChallenge: Codable, Equatable, Identifiable {
         case startsAt, endsAt
         case submitGraceHours, participants, applications, result
         case rulesVersion, createdAt, updatedAt, isCancelled
+        case lifecycleStatusValue = "lifecycleStatus"
+        case viewerState
     }
 
     init(
@@ -321,6 +409,11 @@ struct FishingChallenge: Codable, Equatable, Identifiable {
         createdAt = try container.decode(Date.self, forKey: .createdAt)
         updatedAt = try container.decode(Date.self, forKey: .updatedAt)
         isCancelled = try container.decode(Bool.self, forKey: .isCancelled)
+        lifecycleStatusValue = try container.decodeIfPresent(
+            ChallengeLifecycleStatus.self,
+            forKey: .lifecycleStatusValue
+        )
+        viewerState = try container.decodeIfPresent(ChallengeViewerState.self, forKey: .viewerState)
     }
 
     var capacity: Int { 2 }
@@ -344,6 +437,17 @@ struct FishingChallenge: Codable, Equatable, Identifiable {
     }
 
     func lifecycleStatus(at now: Date = Date()) -> ChallengeLifecycleStatus {
+        if let lifecycleStatusValue {
+            // Advance locally between refreshes when the shared clock crosses a boundary.
+            if lifecycleStatusValue == .live, now > endsAt, result == nil {
+                return .awaitingResults
+            }
+            if (lifecycleStatusValue == .upcoming || lifecycleStatusValue == .recruiting),
+               now >= startsAt, now <= endsAt, result == nil, !isCancelled {
+                return .live
+            }
+            return lifecycleStatusValue
+        }
         if isCancelled { return .cancelled }
         if let result, result.decidedAt <= now { return .completed }
         if now < startsAt {
@@ -362,9 +466,23 @@ struct FishingChallenge: Codable, Equatable, Identifiable {
         participants.first { $0.id == userID }
     }
 
+    /// How the signed-in angler relates to this public challenge join flow.
+    func viewerJoinRelation(for userID: String) -> ChallengeViewerJoinRelation {
+        guard !userID.isEmpty else { return .available }
+        if participants.contains(where: { $0.id == userID }) {
+            return .joined
+        }
+        if applications.contains(where: { $0.applicantID == userID && $0.status == .pending }) {
+            return .requestPending
+        }
+        return .available
+    }
+
     func canHostCancel(userID: String) -> Bool {
         guard !isCancelled, result == nil else { return false }
         guard hostUserID == userID else { return false }
+        // No challenger seated — host may cancel even after the window starts.
+        if !isFull { return true }
         return !participants.contains(where: \.hasStartedFishing)
     }
 
@@ -373,6 +491,37 @@ struct FishingChallenge: Codable, Equatable, Identifiable {
         guard let me = participant(userID: userID), me.role == .challenger else { return false }
         return !me.hasStartedFishing
     }
+
+    /// Current user locked a score (often via early exit) while the match has no final result yet.
+    func isAwaitingOpponentSettlement(for userID: String, at now: Date = Date()) -> Bool {
+        if let viewerState {
+            return viewerState == .awaitingOpponent
+        }
+        guard result == nil, !isCancelled else { return false }
+        guard let me = participant(userID: userID), me.isSubmitted else { return false }
+        let status = lifecycleStatus(at: now)
+        return status == .live || status == .awaitingResults || status == .upcoming
+    }
+
+    /// True when this angler should still be pinned on Workbench for a live matchup.
+    func shouldPinWorkbench(for userID: String, at now: Date = Date()) -> Bool {
+        // Local/server submit always wins — prevents restarting fishing while settle API is in flight.
+        if let me = participant(userID: userID), me.isSubmitted {
+            return false
+        }
+        if let viewerState {
+            return viewerState == .fishing
+        }
+        guard lifecycleStatus(at: now) == .live, isFull else { return false }
+        guard participant(userID: userID) != nil else { return false }
+        return true
+    }
+}
+
+enum ChallengeViewerJoinRelation: Equatable {
+    case available
+    case requestPending
+    case joined
 }
 
 enum ChallengeDraftDefaults {

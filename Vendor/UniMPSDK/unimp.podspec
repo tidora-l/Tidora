@@ -34,8 +34,8 @@ Pod::Spec.new do |s|
                     'MediaPlayer', 'QuartzCore', 'CFNetwork', 'Foundation', 'CoreFoundation',
                     'CoreGraphics', 'QuickLook', 'CoreServices', 'CoreMotion', 'AVFoundation',
                     'AVKit', 'GLKit', 'OpenGLES', 'AssetsLibrary', 'CoreLocation', 'AddressBook',
-                    'CoreMedia'
-    ss.libraries = 'c++', 'iconv'
+                    'CoreMedia', 'MetalKit', 'Metal', 'VideoToolbox', 'AudioToolbox', 'Security'
+    ss.libraries = 'c++', 'iconv', 'z', 'bz2'
   end
 
   s.subspec 'XMLHttpRequest' do |ss|

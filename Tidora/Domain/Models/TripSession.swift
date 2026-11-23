@@ -242,13 +242,17 @@ struct TripSession: Codable, Equatable, Identifiable {
     var challengeEndsAt: Date?
     /// When true, every catch logged on this challenge trip must include a real photo.
     var challengeRequiresCatchPhoto: Bool
+    /// PK effective-time clock. Nil while a challenge trip is waiting for method/bait setup.
+    /// Non-challenge trips leave this nil and use `startedAt`.
+    var challengeEffectiveStartedAt: Date?
     var updatedAt: Date
 
     enum CodingKeys: String, CodingKey {
         case id, status, spot, methodName, startedAt, endedAt
         case segments, methodSegments, pauses, catches
         case weatherNote, tideNote, notes, isPastTripEntry, hasUnknownLureTiming
-        case challengeID, challengeEndsAt, challengeRequiresCatchPhoto, updatedAt
+        case challengeID, challengeEndsAt, challengeRequiresCatchPhoto
+        case challengeEffectiveStartedAt, updatedAt
     }
 
     init(
@@ -270,6 +274,7 @@ struct TripSession: Codable, Equatable, Identifiable {
         challengeID: String? = nil,
         challengeEndsAt: Date? = nil,
         challengeRequiresCatchPhoto: Bool = false,
+        challengeEffectiveStartedAt: Date? = nil,
         updatedAt: Date = Date()
     ) {
         self.id = id
@@ -290,6 +295,7 @@ struct TripSession: Codable, Equatable, Identifiable {
         self.challengeID = challengeID
         self.challengeEndsAt = challengeEndsAt
         self.challengeRequiresCatchPhoto = challengeRequiresCatchPhoto
+        self.challengeEffectiveStartedAt = challengeEffectiveStartedAt
         self.updatedAt = updatedAt
     }
 
@@ -313,6 +319,10 @@ struct TripSession: Codable, Equatable, Identifiable {
         challengeID = try container.decodeIfPresent(String.self, forKey: .challengeID)
         challengeEndsAt = try container.decodeIfPresent(Date.self, forKey: .challengeEndsAt)
         challengeRequiresCatchPhoto = try container.decodeIfPresent(Bool.self, forKey: .challengeRequiresCatchPhoto) ?? false
+        challengeEffectiveStartedAt = try container.decodeIfPresent(
+            Date.self,
+            forKey: .challengeEffectiveStartedAt
+        )
         updatedAt = try container.decodeIfPresent(Date.self, forKey: .updatedAt)
             ?? endedAt
             ?? startedAt

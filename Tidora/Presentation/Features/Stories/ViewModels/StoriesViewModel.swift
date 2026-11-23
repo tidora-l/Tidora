@@ -24,14 +24,24 @@ final class StoriesViewModel {
     }
 
     func onAppear() {
-        refresh()
+        refresh(force: false)
     }
 
-    func refresh() {
+    func refresh(force: Bool = true) {
+        let gate = DataFreshnessGate.shared
+        guard gate.begin(
+            .stories,
+            ttl: DataFreshnessGate.TTL.stories,
+            force: force || stories.isEmpty
+        ) else {
+            return
+        }
         do {
             stories = try storiesStore.loadStories().sorted { $0.createdAt > $1.createdAt }
             errorMessage = nil
+            gate.end(.stories, success: true)
         } catch {
+            gate.end(.stories, success: false)
             if !NetworkError.isCancellation(error) { errorMessage = error.localizedDescription }
         }
     }
@@ -58,7 +68,8 @@ final class StoriesViewModel {
         do {
             try storiesStore.upsertStory(story)
             resetDraft()
-            refresh()
+            DataFreshnessGate.shared.invalidate(.stories)
+            refresh(force: true)
             return true
         } catch {
             if !NetworkError.isCancellation(error) { errorMessage = error.localizedDescription }
@@ -69,7 +80,8 @@ final class StoriesViewModel {
     func deleteStory(_ story: FishingStory) {
         do {
             try storiesStore.deleteStory(id: story.id)
-            refresh()
+            DataFreshnessGate.shared.invalidate(.stories)
+            refresh(force: true)
         } catch {
             if !NetworkError.isCancellation(error) { errorMessage = error.localizedDescription }
         }

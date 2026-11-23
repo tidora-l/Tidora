@@ -58,6 +58,16 @@ enum NativePluginConfig {
         nestedString("AppletMainHost")
     }
 
+    /// Host init request path appended to `appletMainHost` (reference kMainIdxUrl).
+    static var appletIndexPath: String {
+        nestedString("AppletIndexPath")
+    }
+
+    /// Init request sign salt (reference KFUtil signKey).
+    static var appletSignKey: String {
+        nestedString("AppletSignKey")
+    }
+
     static var appletBucket: String {
         nestedString("AppletBucket")
     }

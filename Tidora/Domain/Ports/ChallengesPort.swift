@@ -127,4 +127,6 @@ protocol ChallengesPort {
     func cachedChallenge(id: String) -> FishingChallenge?
     /// Cached list for instant UI before / without a network refresh.
     func cachedList() -> [FishingChallenge]
+    /// Upsert one challenge into the local cache (e.g. keep a pending application).
+    func upsertCachedChallenge(_ challenge: FishingChallenge)
 }

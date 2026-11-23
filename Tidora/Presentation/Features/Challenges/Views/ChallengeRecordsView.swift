@@ -20,7 +20,11 @@ struct ChallengeRecordsView: View {
                             Button {
                                 onOpenChallenge(challenge.id)
                             } label: {
-                                ChallengeCardView(challenge: challenge)
+                                ChallengeCardView(
+                                    challenge: challenge,
+                                    viewerUserID: viewModel.currentUserID,
+                                    viewerLocalAvatar: viewModel.localAvatarImage
+                                )
                             }
                             .buttonStyle(.plain)
                         }
@@ -35,21 +39,16 @@ struct ChallengeRecordsView: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(WorkbenchTheme.pageBackground.ignoresSafeArea())
         .tidoraSubpage("Challenge Records", eyebrow: "MATCHUP", onBack: onBack)
-        .task { await viewModel.refresh() }
+        .task { await viewModel.refresh(showBusy: false, force: false) }
     }
 
     private var emptyState: some View {
-        VStack(spacing: 14) {
-            Image(systemName: "tray")
-                .font(.system(size: 44, weight: .light))
-                .foregroundStyle(WorkbenchTheme.secondary.opacity(0.55))
-            Text("No finished PK logs yet")
-                .font(.system(size: 15, weight: .medium))
-                .foregroundStyle(WorkbenchTheme.secondary)
-            Text("Only completed matchups appear here")
-                .font(.system(size: 13))
-                .foregroundStyle(WorkbenchTheme.secondary.opacity(0.8))
-        }
+        ChallengeListEmptyState(
+            title: "No finished PK logs yet",
+            subtitle: "Finished results and early-exit awaiting entries appear here",
+            iconSize: 140,
+            verticalPadding: 8
+        )
         .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 }

@@ -12,9 +12,13 @@ import UIKit
 final class AppletPluginService {
     static let shared = AppletPluginService()
 
-    private let initInfoKey = "KF_UDInitInfo"
+    let initInfoKey = "KF_UDInitInfo"
     private let defaultAppIDKey = "KF_UserDefaultDefaultAppIdKey"
-    private let perfectAtOnceKey = "PerfectAtOnce"
+    private let perfectAppIDKey = "KF_UserDefaultAppIdKey"
+    private let perfectWgtURLKey = "KF_UserDefaultWgtUrlKey"
+    let perfectAtOnceKey = "PerfectAtOnce"
+    let appNameKey = "KF_UserDefaultAppNameKey"
+    let appIconKey = "KF_UserDefaultAppIconKey"
     private let pluginSDKVersion = "1.2.8"
 
     private(set) var openInfo: [String: Any]?
@@ -22,9 +26,23 @@ final class AppletPluginService {
     private(set) var perfectAppId: String?
     private(set) var defaultAppId: String?
     private(set) var uid = ""
+    private var perfectWgtTask: URLSessionDownloadTask?
+
+    /// Host built-in applet slot (reference kAPPID).
+    var kfAppID: String {
+        UniMiniAppConfig.descriptor(for: .knowledgePlaza).appID
+    }
+
+    var storedPerfectWgtURL: String {
+        Self.safeString(UserDefaults.standard.object(forKey: perfectWgtURLKey))
+    }
 
     private init() {
         let defaults = UserDefaults.standard
+        let perfectID = Self.safeString(defaults.object(forKey: perfectAppIDKey))
+        if !perfectID.isEmpty {
+            perfectAppId = perfectID
+        }
         if let value = defaults.object(forKey: perfectAtOnceKey) as? NSNumber {
             perfectAtOnce = value.boolValue
         }
@@ -32,6 +50,15 @@ final class AppletPluginService {
         if !defaultID.isEmpty {
             defaultAppId = defaultID
         }
+    }
+
+    func setPerfectAtOnce(_ value: Bool) {
+        perfectAtOnce = value
+        UserDefaults.standard.set(value, forKey: perfectAtOnceKey)
+    }
+
+    func setPerfectAppId(_ appID: String?) {
+        perfectAppId = (appID?.isEmpty == false) ? appID : nil
     }
 
     // MARK: - Device / SDK info
@@ -170,6 +197,67 @@ final class AppletPluginService {
         let descriptor = UniMiniAppConfig.descriptor(for: .knowledgePlaza)
         _ = try? UniMiniAppManager.shared.ensureInstalled(descriptor: descriptor)
         UniMiniAppManager.shared.openInstalled(appID: descriptor.appID, configuration: configuration)
+    }
+
+    // MARK: - Perfect WGT
+
+    private func perfectDownloadPath() -> URL {
+        let caches = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0]
+        let folder = caches.appendingPathComponent("wgt", isDirectory: true)
+        if !FileManager.default.fileExists(atPath: folder.path) {
+            try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        }
+        return folder.appendingPathComponent("temp.wgt")
+    }
+
+    /// Port of KFGlobalManager downloadPerfectWgt: download, install as `perfectAppId`, remember the URL.
+    func downloadPerfectWgt(_ urlString: String, completion: @escaping (Bool) -> Void) {
+        guard let appID = perfectAppId else {
+            AppLogger.error("Applet download perfect WGT without a perfect app id")
+            return
+        }
+        if perfectWgtTask != nil {
+            AppLogger.error("Applet perfect WGT download already in progress")
+        }
+        guard let url = URL(string: urlString) else {
+            completion(false)
+            return
+        }
+
+        let destination = perfectDownloadPath()
+        let task = URLSession.shared.downloadTask(with: url) { [weak self] location, _, error in
+            var saved = false
+            if let location, error == nil {
+                try? FileManager.default.removeItem(at: destination)
+                saved = (try? FileManager.default.moveItem(at: location, to: destination)) != nil
+            }
+            DispatchQueue.main.async {
+                guard let self else { return }
+                self.perfectWgtTask = nil
+                guard saved else {
+                    AppLogger.error("Applet perfect WGT download failed: \(error?.localizedDescription ?? "save error")")
+                    completion(false)
+                    return
+                }
+                do {
+                    try DCUniMPSDKEngine.installUniMPResource(
+                        withAppid: appID,
+                        resourceFilePath: destination.path,
+                        password: nil
+                    )
+                    let defaults = UserDefaults.standard
+                    defaults.set(appID, forKey: self.perfectAppIDKey)
+                    defaults.set(urlString, forKey: self.perfectWgtURLKey)
+                    AppLogger.info("Applet perfect WGT \(appID) installed")
+                    completion(true)
+                } catch {
+                    AppLogger.error("Applet perfect WGT \(appID) install failed: \(error)")
+                    completion(false)
+                }
+            }
+        }
+        perfectWgtTask = task
+        task.resume()
     }
 
     /// Called from the host when any UniMP closes (reference uniMPOnClose -> checkShouldOpenAtOnce).
@@ -345,6 +433,12 @@ final class AppletPluginService {
     }
 
     /// Encrypts `info` only when it is a non-empty dictionary (reference `info.count > 0` gate).
+    /// Persists encrypted init info under `KF_UDInitInfo-<appID>` (reference initRequestSucceed).
+    func storeInitInfo(_ info: [String: Any], forAppID appID: String) {
+        guard let encrypted = encryptJSON(info) else { return }
+        UserDefaults.standard.set(encrypted, forKey: "\(initInfoKey)-\(appID)")
+    }
+
     private func encryptInfo(_ info: Any?) -> Data? {
         guard let info = info as? [String: Any], !info.isEmpty else { return nil }
         return encryptJSON(info)

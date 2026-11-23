@@ -5,20 +5,22 @@ struct CreateChallengeSheet: View {
     var onCreated: (FishingChallenge) -> Void
     @Environment(\.dismiss) private var dismiss
     @State private var showSpeciesCatalog = false
+    @State private var showNameError = false
+    @FocusState private var nameFocused: Bool
+    private let nameFieldID = "create-challenge-name"
+
+    private let nameErrorColor = Color(red: 0.86, green: 0.24, blue: 0.24)
 
     var body: some View {
         NavigationStack {
-            ScrollView(.vertical, showsIndicators: false) {
+            ScrollViewReader { proxy in
+                ScrollView(.vertical, showsIndicators: false) {
                 VStack(alignment: .leading, spacing: 20) {
                     hero
 
                     section(number: "01", title: "Basics", subtitle: "Name the matchup and how opponents find it.") {
-                        labeledField("Challenge name") {
-                            TextField("Saturday Morning Challenge", text: $viewModel.createDraft.name)
-                                .textInputAutocapitalization(.words)
-                                .font(.system(size: 16, weight: .medium))
-                                .foregroundStyle(WorkbenchTheme.ink)
-                        }
+                        nameField
+                            .id(nameFieldID)
 
                         VStack(alignment: .leading, spacing: 10) {
                             fieldLabel("How others join")
@@ -177,48 +179,132 @@ struct CreateChallengeSheet: View {
                 .padding(.horizontal, 16)
                 .padding(.top, 8)
                 .padding(.bottom, 28)
-            }
-            .background(WorkbenchTheme.pageBackground.ignoresSafeArea())
-            .navigationTitle("Create Challenge")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    Button("Cancel") { dismiss() }
                 }
-                ToolbarItem(placement: .confirmationAction) {
-                    Button("Create") {
-                        Task {
-                            if let challenge = await viewModel.createChallenge() {
-                                onCreated(challenge)
-                                dismiss()
+                .background(WorkbenchTheme.pageBackground.ignoresSafeArea())
+                .navigationTitle("Create Challenge")
+                .navigationBarTitleDisplayMode(.inline)
+                .toolbar {
+                    ToolbarItem(placement: .cancellationAction) {
+                        Button("Cancel") { dismiss() }
+                    }
+                    ToolbarItem(placement: .confirmationAction) {
+                        if viewModel.isBusy {
+                            ProgressView()
+                                .controlSize(.small)
+                                .tint(WorkbenchTheme.deepSea)
+                                .accessibilityLabel("Creating challenge")
+                        } else {
+                            Button("Create") {
+                                submitCreate(scrollProxy: proxy)
                             }
+                            .fontWeight(.semibold)
                         }
                     }
-                    .disabled(viewModel.isBusy)
-                    .fontWeight(.semibold)
+                }
+                .overlay {
+                    if viewModel.isBusy {
+                        ZStack {
+                            Color.black.opacity(0.08).ignoresSafeArea()
+                            ProgressView()
+                                .controlSize(.large)
+                                .tint(WorkbenchTheme.deepSea)
+                                .padding(22)
+                                .background(WorkbenchTheme.surface)
+                                .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+                                .shadow(color: .black.opacity(0.08), radius: 12, y: 4)
+                        }
+                        .allowsHitTesting(true)
+                        .accessibilityElement(children: .combine)
+                        .accessibilityLabel("Creating challenge")
+                    }
+                }
+                .interactiveDismissDisabled(viewModel.isBusy)
+                .dismissKeyboardOnOutsideTap()
+                .sheet(isPresented: $showSpeciesCatalog) {
+                    SpeciesCatalogPicker(
+                        selectedSpeciesID: viewModel.createDraft.selectedSpeciesID,
+                        isUnknownSelected: false,
+                        isOtherSelected: viewModel.createDraft.isOtherSpecies,
+                        showsUnknownOption: false,
+                        onSelectSpecies: { species in
+                            viewModel.createDraft.selectedSpeciesID = species.id
+                            viewModel.createDraft.isOtherSpecies = false
+                            viewModel.createDraft.customSpeciesName = ""
+                            showSpeciesCatalog = false
+                        },
+                        onSelectUnknown: {},
+                        onSelectOther: {
+                            viewModel.createDraft.selectedSpeciesID = FishSpeciesCatalog.otherSpeciesID
+                            viewModel.createDraft.isOtherSpecies = true
+                            showSpeciesCatalog = false
+                        },
+                        onClose: { showSpeciesCatalog = false }
+                    )
                 }
             }
-            .dismissKeyboardOnOutsideTap()
-            .sheet(isPresented: $showSpeciesCatalog) {
-                SpeciesCatalogPicker(
-                    selectedSpeciesID: viewModel.createDraft.selectedSpeciesID,
-                    isUnknownSelected: false,
-                    isOtherSelected: viewModel.createDraft.isOtherSpecies,
-                    showsUnknownOption: false,
-                    onSelectSpecies: { species in
-                        viewModel.createDraft.selectedSpeciesID = species.id
-                        viewModel.createDraft.isOtherSpecies = false
-                        viewModel.createDraft.customSpeciesName = ""
-                        showSpeciesCatalog = false
-                    },
-                    onSelectUnknown: {},
-                    onSelectOther: {
-                        viewModel.createDraft.selectedSpeciesID = FishSpeciesCatalog.otherSpeciesID
-                        viewModel.createDraft.isOtherSpecies = true
-                        showSpeciesCatalog = false
-                    },
-                    onClose: { showSpeciesCatalog = false }
+        }
+    }
+
+    private var nameField: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text("CHALLENGE NAME")
+                .font(.system(size: 10, weight: .semibold))
+                .tracking(0.7)
+                .foregroundStyle(showNameError ? nameErrorColor : WorkbenchTheme.secondary)
+
+            TextField("Saturday Morning Challenge", text: $viewModel.createDraft.name)
+                .textInputAutocapitalization(.words)
+                .font(.system(size: 16, weight: .medium))
+                .foregroundStyle(WorkbenchTheme.ink)
+                .focused($nameFocused)
+                .padding(.horizontal, 12)
+                .padding(.vertical, 13)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .background(
+                    showNameError
+                        ? nameErrorColor.opacity(0.08)
+                        : WorkbenchTheme.pageBackground
                 )
+                .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                .overlay(
+                    RoundedRectangle(cornerRadius: 12, style: .continuous)
+                        .stroke(
+                            showNameError ? nameErrorColor : Color.clear,
+                            lineWidth: 1.5
+                        )
+                )
+                .onChange(of: viewModel.createDraft.name) { _, newValue in
+                    if showNameError,
+                       !newValue.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                        showNameError = false
+                    }
+                }
+
+            if showNameError {
+                Text("Please enter a challenge name")
+                    .font(.system(size: 12, weight: .medium))
+                    .foregroundStyle(nameErrorColor)
+            }
+        }
+    }
+
+    private func submitCreate(scrollProxy: ScrollViewProxy) {
+        let trimmed = viewModel.createDraft.name.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else {
+            showNameError = true
+            withAnimation(.easeInOut(duration: 0.25)) {
+                scrollProxy.scrollTo(nameFieldID, anchor: .center)
+            }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.28) {
+                nameFocused = true
+            }
+            return
+        }
+        showNameError = false
+        Task {
+            if let challenge = await viewModel.createChallenge() {
+                onCreated(challenge)
+                dismiss()
             }
         }
     }
@@ -285,7 +371,7 @@ struct CreateChallengeSheet: View {
                         viewModel.createDraft.requiredMethodName = method.rawValue
                     } label: {
                         HStack(spacing: 8) {
-                            WorkbenchIcon(icon: .method, size: 16, color: WorkbenchTheme.deepSea)
+                            FishingMethodIcon(method: method, size: 22)
                             Text(method.rawValue)
                                 .font(.system(size: 12, weight: .semibold))
                                 .foregroundStyle(WorkbenchTheme.ink)

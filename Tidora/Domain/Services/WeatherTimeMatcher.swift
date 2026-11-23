@@ -13,7 +13,7 @@ enum WeatherTimeMatcher {
     }
 
     static func windowMinutes(from preferences: PreferencesStore, infoPlist: [String: Any]? = Bundle.main.infoDictionary) -> Int {
-        if let stored = preferences.string(forKey: PreferenceKey.weatherTimeMatchWindowMinutes),
+        if let stored = preferences.string(forKey: AppPreferenceKey.weatherTimeMatchWindowMinutes),
            let value = Int(stored), value > 0 {
             return value
         }

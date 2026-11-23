@@ -9,6 +9,13 @@ struct WorkbenchView: View {
     @State private var showExitMatchConfirm = false
     @State private var metricDetailKind: ReviewMetricDetailKind?
     @State private var selectedCatchDetail: CatchEntry?
+    @FocusState private var reviewNotesFocus: ReviewNotesField?
+    private let reviewNotesCardID = "review-notes-card"
+
+    private enum ReviewNotesField: Hashable {
+        case tide
+        case notes
+    }
 
     var body: some View {
         NavigationStack {
@@ -19,16 +26,27 @@ struct WorkbenchView: View {
                     if viewModel.phase == .review {
                         VStack(spacing: 0) {
                             reviewStickyHeader
-                            ScrollView(showsIndicators: false) {
-                                reviewScrollContent
-                                    .padding(.horizontal, 20)
-                                    .padding(.top, 10)
-                                    .padding(.bottom, 12)
+                            ScrollViewReader { proxy in
+                                ScrollView(showsIndicators: false) {
+                                    reviewScrollContent
+                                        .padding(.horizontal, 20)
+                                        .padding(.top, 10)
+                                        .padding(.bottom, 28)
+                                }
+                                .scrollDismissesKeyboard(.interactively)
+                                .onChange(of: reviewNotesFocus) { _, focused in
+                                    guard focused != nil else { return }
+                                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.12) {
+                                        withAnimation(.easeInOut(duration: 0.28)) {
+                                            proxy.scrollTo(reviewNotesCardID, anchor: .bottom)
+                                        }
+                                    }
+                                }
                             }
-                            .scrollDismissesKeyboard(.interactively)
+                        }
+                        .safeAreaInset(edge: .bottom, spacing: 0) {
                             reviewBottomBar
                         }
-                        .ignoresSafeArea(edges: .bottom)
                     } else {
                         VStack(alignment: .leading, spacing: 10) {
                             header
@@ -56,13 +74,23 @@ struct WorkbenchView: View {
                                 }
                             }
                             .padding(.horizontal, 20)
-                            .padding(.bottom, hidesBottomTabBar ? 20 : 28)
+                            .padding(.bottom, liveExitFloatingBottomPadding)
                         }
                         .scrollDismissesKeyboard(.interactively)
                         .refreshable {
                             guard viewModel.phase == .ready else { return }
                             await viewModel.refreshHomepageWeatherFromPull()
                         }
+                        .overlay(alignment: .bottom) {
+                            if viewModel.phase == .fishing || viewModel.phase == .paused,
+                               showsLiveExitFloatingBar {
+                                liveExitFloatingBar
+                                    .padding(.horizontal, 20)
+                                    .padding(.bottom, 8)
+                                    .transition(.move(edge: .bottom).combined(with: .opacity))
+                            }
+                        }
+                        .ignoresSafeArea(.container, edges: showsLiveExitFloatingBar ? .bottom : [])
                     }
                 }
 
@@ -112,10 +140,17 @@ struct WorkbenchView: View {
                     .zIndex(50)
                     .transition(.opacity)
                 }
+
+                if viewModel.showChallengeTripSetupPrompt {
+                    ChallengeTripSetupPopup(viewModel: viewModel)
+                        .zIndex(45)
+                        .transition(.opacity)
+                }
             }
             .animation(.spring(response: 0.28, dampingFraction: 0.86), value: viewModel.showCollectCatch)
             .animation(.spring(response: 0.28, dampingFraction: 0.86), value: viewModel.showFishingChat)
             .animation(.spring(response: 0.28, dampingFraction: 0.86), value: viewModel.showStartCountdown)
+            .animation(.spring(response: 0.28, dampingFraction: 0.86), value: viewModel.showChallengeTripSetupPrompt)
             .animation(.spring(response: 0.28, dampingFraction: 0.86), value: selectedCatchDetail?.id)
             .toolbar(.hidden, for: .navigationBar)
             .hidesTabBar(hidesBottomTabBar)
@@ -131,15 +166,19 @@ struct WorkbenchView: View {
                 }
                 Button("Stay on Review", role: .cancel) {}
             } message: {
-                Text("Go back to fishing? Review time will count as a pause.")
+                Text(
+                    viewModel.reviewHoldStartedWhilePaused
+                        ? "Return to your break? Time on this screen stays part of the same pause."
+                        : "Return to fishing? Time on this screen counts as a pause until you come back."
+                )
             }
             .alert("Exit Match?", isPresented: $showExitMatchConfirm) {
                 Button("Keep Fishing", role: .cancel) {}
-                Button("Exit & Settle", role: .destructive) {
+                Button("Exit Match", role: .destructive) {
                     viewModel.beginChallengeExitMatch()
                 }
             } message: {
-                Text("Current catches for both anglers will be settled now. Save this trip afterward to keep it in your fishing logs.")
+                Text("You'll open the save screen and fishing pauses. Your score locks only after you tap Save Trip. Until then you can go back to keep fishing. Your opponent can continue until the shared window ends.")
             }
             .alert("Discard This Trip?", isPresented: $showAbandonConfirm) {
                 Button("Discard Trip", role: .destructive) {
@@ -187,6 +226,10 @@ struct WorkbenchView: View {
         if viewModel.showStartCountdown {
             return true
         }
+        // Live PK keeps the angler on Workbench until the match ends or they exit.
+        if viewModel.challengeBanner != nil || viewModel.isChallengeLinkedTrip {
+            return true
+        }
         switch viewModel.phase {
         case .ready:
             return false
@@ -224,18 +267,6 @@ struct WorkbenchView: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(WorkbenchTheme.mint.opacity(0.18))
         .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
-        .overlay(alignment: .topTrailing) {
-            Button {
-                viewModel.clearChallengeBanner()
-            } label: {
-                Image(systemName: "xmark")
-                    .font(.system(size: 11, weight: .bold))
-                    .foregroundStyle(WorkbenchTheme.secondary)
-                    .padding(10)
-            }
-            .buttonStyle(.plain)
-            .accessibilityLabel("Dismiss challenge banner")
-        }
     }
 
     // MARK: - Ready
@@ -410,24 +441,58 @@ struct WorkbenchView: View {
     }
 
     private var spotMeta: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Text(viewModel.spotTitle)
-                .font(.system(size: 20, weight: .semibold, design: .serif))
-                .foregroundStyle(WorkbenchTheme.ink)
+        let methodText = viewModel.challengeSetupMethodReady
+            ? (viewModel.trip?.methodName ?? viewModel.methodName)
+            : "Select method"
+        let baitText = viewModel.challengeSetupBaitReady
+            ? baitDisplayName(viewModel.currentLure)
+            : "Select bait"
+        return VStack(alignment: .leading, spacing: 8) {
+            Button {
+                viewModel.present(.spotPicker)
+            } label: {
+                Text(viewModel.spotTitle)
+                    .font(.system(size: 20, weight: .semibold, design: .serif))
+                    .foregroundStyle(
+                        viewModel.trip?.spot == nil && viewModel.selectedSpot == nil
+                            ? WorkbenchTheme.secondary
+                            : WorkbenchTheme.ink
+                    )
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
 
             HStack(spacing: 8) {
-                liveMetaChip(
-                    icon: .method,
-                    method: FishingMethodOption.option(
-                        named: viewModel.trip?.methodName ?? viewModel.methodName
-                    ),
-                    text: viewModel.trip?.methodName ?? viewModel.methodName
-                )
-                liveMetaChip(
-                    icon: .lure,
-                    baitCategory: viewModel.currentLure.category,
-                    text: baitDisplayName(viewModel.currentLure)
-                )
+                Button {
+                    guard viewModel.allowsSwitchMethod else { return }
+                    viewModel.present(.switchMethod)
+                } label: {
+                    liveMetaChip(
+                        icon: .method,
+                        method: viewModel.challengeSetupMethodReady
+                            ? FishingMethodOption.option(named: methodText)
+                            : nil,
+                        text: methodText,
+                        isPlaceholder: !viewModel.challengeSetupMethodReady
+                    )
+                }
+                .buttonStyle(.plain)
+
+                Button {
+                    guard viewModel.allowsSwitchBait else { return }
+                    viewModel.present(.switchLure)
+                } label: {
+                    liveMetaChip(
+                        icon: .lure,
+                        baitCategory: viewModel.challengeSetupBaitReady
+                            ? viewModel.currentLure.category
+                            : nil,
+                        text: baitText,
+                        isPlaceholder: !viewModel.challengeSetupBaitReady
+                    )
+                }
+                .buttonStyle(.plain)
             }
         }
     }
@@ -436,7 +501,8 @@ struct WorkbenchView: View {
         icon: WorkbenchAssetIcon,
         method: FishingMethodOption? = nil,
         baitCategory: BaitCategory? = nil,
-        text: String
+        text: String,
+        isPlaceholder: Bool = false
     ) -> some View {
         HStack(spacing: 6) {
             if let method {
@@ -448,7 +514,7 @@ struct WorkbenchView: View {
             }
             Text(text)
                 .font(.system(size: 12, weight: .medium))
-                .foregroundStyle(WorkbenchTheme.ink)
+                .foregroundStyle(isPlaceholder ? WorkbenchTheme.secondary : WorkbenchTheme.ink)
                 .lineLimit(1)
         }
         .padding(.horizontal, 10)
@@ -743,6 +809,22 @@ struct WorkbenchView: View {
                 }
             }
 
+        }
+    }
+
+    private var showsLiveExitFloatingBar: Bool {
+        viewModel.allowsManualEndTrip || viewModel.allowsChallengeExitMatch
+    }
+
+    private var liveExitFloatingBottomPadding: CGFloat {
+        if showsLiveExitFloatingBar {
+            return viewModel.allowsChallengeExitMatch ? 120 : 84
+        }
+        return hidesBottomTabBar ? 20 : 28
+    }
+
+    private var liveExitFloatingBar: some View {
+        Group {
             if viewModel.allowsManualEndTrip {
                 Button {
                     withAnimation(.easeInOut(duration: 0.32)) {
@@ -750,18 +832,14 @@ struct WorkbenchView: View {
                     }
                 } label: {
                     Text("End Trip")
-                        .font(.system(size: 15, weight: .medium))
-                        .foregroundStyle(WorkbenchTheme.secondary)
+                        .font(.system(size: 16, weight: .semibold))
+                        .foregroundStyle(WorkbenchTheme.ink)
                         .frame(maxWidth: .infinity)
-                        .padding(.vertical, 13)
-                        .background(WorkbenchTheme.surface.opacity(0.55))
-                        .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
-                        .overlay(
-                            RoundedRectangle(cornerRadius: 14, style: .continuous)
-                                .stroke(WorkbenchTheme.hairline, lineWidth: 1)
-                        )
+                        .padding(.vertical, 14)
                 }
                 .buttonStyle(.plain)
+                .background(WorkbenchTheme.amber.opacity(0.95))
+                .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
             } else if viewModel.allowsChallengeExitMatch {
                 VStack(spacing: 10) {
                     Text("Ends automatically when the challenge window closes · \(viewModel.challengeBannerCountdownText)")
@@ -774,25 +852,22 @@ struct WorkbenchView: View {
                         showExitMatchConfirm = true
                     } label: {
                         Text("Exit Match")
-                            .font(.system(size: 15, weight: .semibold))
+                            .font(.system(size: 16, weight: .semibold))
                             .foregroundStyle(WorkbenchTheme.ink)
                             .frame(maxWidth: .infinity)
-                            .padding(.vertical, 13)
-                            .background(WorkbenchTheme.amber.opacity(0.85))
+                            .padding(.vertical, 14)
+                            .background(WorkbenchTheme.amber.opacity(0.95))
                             .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
                     }
                     .buttonStyle(.plain)
                 }
-                .padding(.vertical, 10)
-                .padding(.horizontal, 10)
-                .background(WorkbenchTheme.surface.opacity(0.55))
-                .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
-                .overlay(
-                    RoundedRectangle(cornerRadius: 14, style: .continuous)
-                        .stroke(WorkbenchTheme.hairline, lineWidth: 1)
-                )
+                .padding(.horizontal, 14)
+                .padding(.vertical, 12)
+                .background(WorkbenchTheme.surface.opacity(0.96))
+                .clipShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
             }
         }
+        .shadow(color: .black.opacity(0.16), radius: 18, y: 8)
     }
 
     private func livePrimaryButton(
@@ -1145,10 +1220,11 @@ struct WorkbenchView: View {
         }
         .padding(.horizontal, 20)
         .padding(.top, 8)
-        .padding(.bottom, 16)
+        .padding(.bottom, 10)
         .background(
             WorkbenchTheme.pageBackground
                 .shadow(color: .black.opacity(0.06), radius: 8, y: -2)
+                .ignoresSafeArea(edges: .bottom)
         )
     }
 
@@ -1208,6 +1284,7 @@ struct WorkbenchView: View {
                 WorkbenchIcon(icon: .weatherTide, size: 16, color: WorkbenchTheme.deepSea)
                 TextField("Tide", text: $viewModel.tideNote)
                     .textFieldStyle(.plain)
+                    .focused($reviewNotesFocus, equals: .tide)
             }
             .padding(12)
             .background(WorkbenchTheme.pageBackground)
@@ -1216,6 +1293,7 @@ struct WorkbenchView: View {
             TextField("Trip notes", text: $viewModel.notes, axis: .vertical)
                 .lineLimit(3...5)
                 .textFieldStyle(.plain)
+                .focused($reviewNotesFocus, equals: .notes)
                 .padding(12)
                 .background(WorkbenchTheme.pageBackground)
                 .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
@@ -1225,6 +1303,7 @@ struct WorkbenchView: View {
         .clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
         .foregroundStyle(WorkbenchTheme.ink)
         .shadow(color: .black.opacity(0.03), radius: 8, y: 2)
+        .id(reviewNotesCardID)
     }
 
     // MARK: - Completed

@@ -44,8 +44,9 @@ struct ChallengeCatchesSheet: View {
 
                 Group {
                     if isLoading {
-                        ProgressView()
-                            .frame(maxWidth: .infinity, minHeight: 120)
+                        PageLoadingView(style: .embedded, size: 120)
+                            .frame(maxWidth: .infinity, minHeight: 160)
+                            .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
                     } else if catches.isEmpty {
                         Text("No catches recorded for this angler.")
                             .font(.system(size: 13, weight: .medium))

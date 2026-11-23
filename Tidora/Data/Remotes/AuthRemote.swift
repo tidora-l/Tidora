@@ -14,13 +14,26 @@ struct AuthUserDTO: Decodable, Equatable {
     var id: String
     var email: String
     var displayName: String
+    var signature: String?
     var coverObjectPath: String?
     var coverPublicURL: String?
+    var avatarObjectPath: String?
+    var avatarPublicURL: String?
+}
+
+struct UpdateProfilePayload: Encodable {
+    var displayName: String?
+    var signature: String?
 }
 
 struct UpdateCoverPayload: Encodable {
     var coverObjectPath: String?
     var coverPublicURL: String?
+}
+
+struct UpdateAvatarPayload: Encodable {
+    var avatarObjectPath: String?
+    var avatarPublicURL: String?
 }
 
 struct AuthSessionDTO: Decodable {
@@ -65,6 +78,15 @@ final class AuthRemote {
         return envelope.data.user
     }
 
+    func updateProfile(displayName: String?, signature: String?) async throws -> AuthUserDTO {
+        let body = try encoder.encode(
+            UpdateProfilePayload(displayName: displayName, signature: signature)
+        )
+        let endpoint = APIEndpoint(path: "/api/auth/me/profile", method: .put, body: body)
+        let envelope = try await apiClient.send(endpoint, as: APIEnvelope<AuthMeDTO>.self)
+        return envelope.data.user
+    }
+
     func logout() async throws {
         let endpoint = APIEndpoint(path: "/api/auth/logout", method: .post)
         _ = try await apiClient.send(endpoint, as: APIEnvelope<AuthActionDTO>.self)
@@ -88,6 +110,15 @@ final class AuthRemote {
             UpdateCoverPayload(coverObjectPath: objectPath, coverPublicURL: publicURL)
         )
         let endpoint = APIEndpoint(path: "/api/auth/me/cover", method: .put, body: body)
+        let envelope = try await apiClient.send(endpoint, as: APIEnvelope<AuthMeDTO>.self)
+        return envelope.data.user
+    }
+
+    func updateAvatar(objectPath: String?, publicURL: String?) async throws -> AuthUserDTO {
+        let body = try encoder.encode(
+            UpdateAvatarPayload(avatarObjectPath: objectPath, avatarPublicURL: publicURL)
+        )
+        let endpoint = APIEndpoint(path: "/api/auth/me/avatar", method: .put, body: body)
         let envelope = try await apiClient.send(endpoint, as: APIEnvelope<AuthMeDTO>.self)
         return envelope.data.user
     }

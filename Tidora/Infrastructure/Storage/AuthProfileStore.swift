@@ -4,6 +4,14 @@ struct AuthUserProfile: Codable, Equatable {
     var id: String
     var email: String
     var displayName: String
+    var signature: String?
+
+    init(id: String, email: String, displayName: String, signature: String? = nil) {
+        self.id = id
+        self.email = email
+        self.displayName = displayName
+        self.signature = signature
+    }
 }
 
 final class AuthProfileStore {

@@ -5,7 +5,7 @@ nonisolated enum MeasurementSystemPreference: String, Codable, Equatable, Sendab
     case imperial
 
     static func resolved(from preferences: PreferencesStore) -> MeasurementSystemPreference {
-        if let raw = preferences.string(forKey: PreferenceKey.measurementSystem),
+        if let raw = preferences.string(forKey: AppPreferenceKey.measurementSystem),
            let value = MeasurementSystemPreference(rawValue: raw) {
             return value
         }
@@ -14,13 +14,18 @@ nonisolated enum MeasurementSystemPreference: String, Codable, Equatable, Sendab
     }
 }
 
-enum PreferenceKey {
+/// App UserDefaults keys. Named to avoid clashing with SwiftUI's `PreferenceKey`.
+nonisolated enum AppPreferenceKey {
     static let measurementSystem = "MeasurementSystem"
     static let localAnglerDisplayName = "LocalAnglerDisplayName"
+    /// Short personal signature under the email on the Angler profile (max 23 chars).
+    static let localAnglerSignature = "LocalAnglerSignature"
     static let weatherTimeMatchWindowMinutes = "WeatherTimeMatchWindowMinutes"
+    /// When true, each catch photo logged while fishing is also saved to the Photos library.
+    static let saveCatchPhotosToAlbum = "SaveCatchPhotosToAlbum"
 }
 
-enum WeatherUnitConverter {
+nonisolated enum WeatherUnitConverter {
     static func temperatureDisplay(celsius: Double?, system: MeasurementSystemPreference) -> String? {
         guard let celsius else { return nil }
         switch system {

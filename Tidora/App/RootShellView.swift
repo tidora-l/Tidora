@@ -1,21 +1,50 @@
+import Combine
 import SwiftUI
 
 struct RootShellView: View {
     @Bindable var composition: AppComposition
     @State private var selectedTab = 0
+    @State private var showMapSwiftUIPrewarm = false
 
     var body: some View {
         Group {
             if composition.isAuthenticated {
-                mainTabs
+                ZStack {
+                    mainTabs
+                        .opacity(composition.isResolvingLaunchDestination ? 0 : 1)
+                        .allowsHitTesting(!composition.isResolvingLaunchDestination)
+
+                    if composition.isResolvingLaunchDestination {
+                        PageLoadingView(
+                            style: .fullscreen,
+                            message: "Importing session data…"
+                        )
+                            .transition(.opacity)
+                            .zIndex(100)
+                    }
+                }
             } else if let authViewModel = composition.authViewModel {
                 AuthView(viewModel: authViewModel)
             } else {
-                ProgressView("Loading…")
+                PageLoadingView(
+                    style: .fullscreen,
+                    message: "Importing session data…"
+                )
             }
         }
         .animation(.easeInOut(duration: 0.25), value: composition.isAuthenticated)
+        .animation(.easeInOut(duration: 0.22), value: composition.isResolvingLaunchDestination)
+        .background {
+            if showMapSwiftUIPrewarm {
+                MapKitSwiftUIPrewarmView()
+                    .opacity(0.01)
+                    .allowsHitTesting(false)
+                    .accessibilityHidden(true)
+            }
+        }
         .onAppear {
+            // First visible frame — safest moment for the ATT dialog on a fresh install.
+            LaunchPermissionSequencer.shared.startOnAppBecameActive()
             composition.anglerViewModel.onOpenWorkbench = {
                 selectedTab = 0
             }
@@ -30,6 +59,14 @@ struct RootShellView: View {
                 await composition.challengesViewModel.fetchChallengeSnapshot(id: challengeID)
             }
             composition.workbenchViewModel.onChallengeTripSettled = { challengeID, trip, mode in
+                // Sync pin release before async settle — otherwise the 2s timer restarts fishing.
+                composition.challengesViewModel.releaseWorkbenchAfterTripSaved(
+                    challengeID: challengeID,
+                    trip: trip,
+                    earlyExit: mode == .earlySettle
+                )
+                composition.workbenchViewModel.clearChallengeBanner()
+                composition.workbenchViewModel.dismissChallengeTripSetupPrompt()
                 Task { @MainActor in
                     do {
                         try await composition.cloudSync.syncNow()
@@ -50,6 +87,84 @@ struct RootShellView: View {
                     }
                     selectedTab = 1
                 }
+            }
+            if composition.isAuthenticated {
+                applyWorkbenchPinIfNeeded()
+                if !composition.isResolvingLaunchDestination {
+                    warmMapAfterLogin()
+                }
+            }
+        }
+        .onChange(of: composition.isAuthenticated) { _, isAuthenticated in
+            if isAuthenticated {
+                applyWorkbenchPinIfNeeded()
+                if !composition.isResolvingLaunchDestination {
+                    warmMapAfterLogin()
+                }
+            } else {
+                showMapSwiftUIPrewarm = false
+                selectedTab = 0
+            }
+        }
+        .onChange(of: composition.isResolvingLaunchDestination) { _, resolving in
+            if resolving {
+                return
+            }
+            applyWorkbenchPinIfNeeded()
+            if composition.isAuthenticated {
+                warmMapAfterLogin()
+            }
+        }
+        .onChange(of: composition.isPinnedToChallengeWorkbench) { _, pinned in
+            if pinned {
+                selectedTab = 0
+            }
+        }
+        .onChange(of: composition.challengesViewModel.liveFishableChallenge?.id) { _, liveID in
+            guard liveID != nil else { return }
+            applyWorkbenchPinIfNeeded()
+        }
+        .onChange(of: selectedTab) { _, newTab in
+            guard composition.isPinnedToChallengeWorkbench, newTab != 0 else { return }
+            selectedTab = 0
+        }
+        .onReceive(Timer.publish(every: 1, on: .main, in: .common).autoconnect()) { _ in
+            guard composition.isAuthenticated else { return }
+            guard !composition.isResolvingLaunchDestination else { return }
+            applyWorkbenchPinIfNeeded()
+        }
+    }
+
+    private func applyWorkbenchPinIfNeeded() {
+        if shouldSelectWorkbenchOnLaunch {
+            selectedTab = 0
+        }
+        if composition.enforceLiveChallengeWorkbenchRouting() {
+            selectedTab = 0
+        }
+    }
+
+    /// Normal live trip or PK pin — keep Workbench selected once routing finishes.
+    private var shouldSelectWorkbenchOnLaunch: Bool {
+        if composition.isPinnedToChallengeWorkbench {
+            return true
+        }
+        switch composition.workbenchViewModel.phase {
+        case .fishing, .paused, .review:
+            return true
+        case .ready, .completed:
+            return false
+        }
+    }
+
+    private func warmMapAfterLogin() {
+        // Defer past first-frame Workbench paint so login → home stays smooth.
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) {
+            MapKitPrewarmer.warmIfNeeded(region: composition.spotsViewModel.prewarmRegion)
+            composition.spotsViewModel.prewarmDataIfNeeded()
+            showMapSwiftUIPrewarm = true
+            DispatchQueue.main.asyncAfter(deadline: .now() + 3) {
+                showMapSwiftUIPrewarm = false
             }
         }
     }

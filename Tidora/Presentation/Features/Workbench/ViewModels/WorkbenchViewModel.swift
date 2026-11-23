@@ -156,6 +156,9 @@ final class WorkbenchViewModel {
     var toastAllowsUndo = false
     var activeSheet: WorkbenchSheet?
     var showCollectCatch = false
+    var isSavingCatch = false
+    /// Prompt on the live fishing UI for challenge trips that skipped Workbench pre-fill.
+    var showChallengeTripSetupPrompt = false
     private var lastLoggedCatchID: String?
 
     var switchSelectedLure: LureRef?
@@ -211,6 +214,10 @@ final class WorkbenchViewModel {
     private var didRequestHomepageTipThisLaunch = false
     private var didSeedHomepageTipInChat = false
     private var isEndingTrip = false
+    /// True when the angler was already on break before opening the review dashboard.
+    private(set) var reviewHoldStartedWhilePaused = false
+    /// Review dashboard opened via pause-hold (trip still live until Save).
+    private(set) var isReviewHoldActive = false
 
     /// Fired after a trip is saved as completed (for background cloud sync).
     var onTripCompleted: (() -> Void)?
@@ -218,7 +225,7 @@ final class WorkbenchViewModel {
     /// Fired after a challenge-linked trip is saved so Challenges can settle / show outcome.
     var onChallengeTripSettled: ((String, TripSession, ChallengeSettlementMode) -> Void)?
 
-    /// Poll remote challenge while fishing so opponent early-settle closes the window.
+    /// Poll remote challenge while fishing so a finalized result (or endsAt) can close the trip.
     var onPollLiveChallenge: ((String) async -> FishingChallenge?)?
 
     private(set) var pendingChallengeSettlement: ChallengeSettlementMode?
@@ -274,6 +281,41 @@ final class WorkbenchViewModel {
         case (true, true):
             return nil
         }
+    }
+
+    /// True only for a brand-new PK fishing session that still lacks method/bait.
+    /// Once effective fishing time has started, this popup must not return.
+    var needsChallengeTripSetup: Bool {
+        guard isChallengeLinkedTrip, phase == .fishing || phase == .paused else { return false }
+        guard trip?.challengeEffectiveStartedAt == nil else { return false }
+        return !challengeSetupMethodReady || !challengeSetupBaitReady
+    }
+
+    var challengeSetupMethodReady: Bool {
+        let name = (trip?.methodName ?? methodName)
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        return !name.isEmpty
+    }
+
+    var challengeSetupBaitReady: Bool {
+        let lure = trip?.currentSegment?.lure ?? selectedLure
+        return !lure.isUnrecorded
+    }
+
+    var challengeSetupSpotLabel: String {
+        trip?.spot?.name ?? selectedSpot?.name ?? "Optional"
+    }
+
+    var challengeSetupMethodLabel: String {
+        challengeSetupMethodReady
+            ? (trip?.methodName ?? methodName)
+            : "Select method"
+    }
+
+    var challengeSetupBaitLabel: String {
+        guard challengeSetupBaitReady else { return "Select bait" }
+        let lure = trip?.currentSegment?.lure ?? selectedLure
+        return lure.categoryTitle ?? lure.name
     }
 
     var effectiveSeconds: TimeInterval {
@@ -386,14 +428,15 @@ final class WorkbenchViewModel {
     }
 
     func onAppear() {
-        reloadCatalog()
+        reloadCatalog(force: false)
         restoreSession()
         reloadChatHistory()
         if phase == .fishing || phase == .paused {
             startTicker()
         }
         if phase == .ready {
-            refreshHomepageWeather(requestTip: true)
+            // Weather is TTL-gated; tip still fires at most once per launch.
+            refreshHomepageWeather(requestTip: true, force: false)
         }
     }
 
@@ -412,17 +455,17 @@ final class WorkbenchViewModel {
         chatSendTask?.cancel()
     }
 
-    func refreshHomepageWeather(requestTip: Bool = false) {
+    func refreshHomepageWeather(requestTip: Bool = false, force: Bool = true) {
         homepageWeatherTask?.cancel()
         homepageWeatherTask = Task { @MainActor [weak self] in
-            await self?.loadHomepageWeather(requestTip: requestTip)
+            await self?.loadHomepageWeather(requestTip: requestTip, force: force)
         }
     }
 
     /// Pull-to-refresh: update board weather only; never request a new AI tip.
     func refreshHomepageWeatherFromPull() async {
         homepageWeatherTask?.cancel()
-        await loadHomepageWeather(requestTip: false)
+        await loadHomepageWeather(requestTip: false, force: true)
     }
 
     func dismissHomepageTip() {
@@ -539,11 +582,21 @@ final class WorkbenchViewModel {
         )
     }
 
-    func reloadCatalog() {
+    func reloadCatalog(force: Bool = true) {
+        let gate = DataFreshnessGate.shared
+        guard gate.begin(
+            .workbenchCatalog,
+            ttl: DataFreshnessGate.TTL.workbenchCatalog,
+            force: force || spots.isEmpty
+        ) else {
+            return
+        }
         do {
             spots = try catalog.loadSpots()
             lures = try catalog.loadLures()
+            gate.end(.workbenchCatalog, success: true)
         } catch {
+            gate.end(.workbenchCatalog, success: false)
             if !NetworkError.isCancellation(error) { errorMessage = error.localizedDescription }
         }
     }
@@ -572,9 +625,16 @@ final class WorkbenchViewModel {
             }
             if active.needsCompletion {
                 phase = .review
+                isReviewHoldActive = false
                 stopTicker()
                 weatherEditor.bindTripID(active.id)
                 weatherEditor.prepare(for: active)
+            } else if isReviewHoldActive,
+                      active.status == .paused,
+                      active.endedAt == nil {
+                // Exit/End opened the save dashboard under a pause hold — do not bounce back to live UI.
+                phase = .review
+                startTicker()
             } else if active.status == .paused {
                 phase = .paused
                 startTicker()
@@ -630,6 +690,7 @@ final class WorkbenchViewModel {
         catchPhotoSuggestion = nil
         catchPhotoSuggestionSummary = nil
         errorMessage = nil
+        isSavingCatch = false
         showCollectCatch = true
     }
 
@@ -642,6 +703,7 @@ final class WorkbenchViewModel {
     }
 
     func dismissCollectCatch() {
+        guard !isSavingCatch else { return }
         showCollectCatch = false
         catchPhotoData = nil
         isAnalyzingCatchPhoto = false
@@ -746,6 +808,7 @@ final class WorkbenchViewModel {
                 methodName = normalized
                 errorMessage = nil
                 dismissSheet()
+                refreshChallengeTripSetupPromptAfterEdit()
             } catch {
                 if !NetworkError.isCancellation(error) { errorMessage = error.localizedDescription }
             }
@@ -757,9 +820,26 @@ final class WorkbenchViewModel {
 
     func selectSpot(_ spot: FishingSpotRecord?) {
         selectedSpot = spot
+        if phase == .fishing || phase == .paused, let spot {
+            do {
+                trip = try coordinator.updateActiveTripSpot(
+                    SpotRef(
+                        id: spot.id,
+                        name: spot.name,
+                        latitude: spot.latitude,
+                        longitude: spot.longitude
+                    )
+                )
+                errorMessage = nil
+            } catch {
+                if !NetworkError.isCancellation(error) { errorMessage = error.localizedDescription }
+            }
+        }
         activeSheet = nil
         if phase == .ready {
             refreshHomepageWeather()
+        } else if phase == .fishing || phase == .paused {
+            refreshChallengeTripSetupPromptAfterEdit()
         }
     }
 
@@ -771,7 +851,20 @@ final class WorkbenchViewModel {
         }
     }
 
-    private func loadHomepageWeather(requestTip: Bool) async {
+    private func loadHomepageWeather(requestTip: Bool, force: Bool = true) async {
+        let gate = DataFreshnessGate.shared
+        let shouldFetch = gate.begin(
+            .workbenchWeather,
+            ttl: DataFreshnessGate.TTL.workbenchWeather,
+            force: force || homepageWeather == nil
+        )
+        if !shouldFetch {
+            if requestTip, let homepageWeather {
+                requestHomepageTipIfNeeded(for: homepageWeather)
+            }
+            return
+        }
+
         isLoadingHomepageWeather = true
         defer { isLoadingHomepageWeather = false }
 
@@ -824,10 +917,12 @@ final class WorkbenchViewModel {
                 humidity: humidityFraction
             )
             homepageWeather = summary
+            gate.end(.workbenchWeather, success: true)
             if requestTip {
                 requestHomepageTipIfNeeded(for: summary)
             }
         } catch {
+            gate.end(.workbenchWeather, success: false)
             // Keep prior weather if refresh fails; show a quiet fallback only when empty.
             if homepageWeather == nil {
                 homepageWeather = HomepageWeatherSummary(
@@ -1026,29 +1121,131 @@ final class WorkbenchViewModel {
         challengeBanner?.requiresCatchPhoto == true || trip?.challengeRequiresCatchPhoto == true
     }
 
-    /// Opens Workbench ready-to-fish for a live challenge (or binds the banner onto an active trip).
+    /// Opens Workbench and starts the live challenge trip immediately (setup can happen in-trip).
     func prepareChallengeFishing(_ banner: ChallengeWorkbenchBanner) {
         bindChallengeBanner(banner)
-        if trip?.isLive == true {
+        // Keep the save dashboard open while a pause-hold review is active.
+        if isReviewHoldActive || phase == .review || phase == .completed {
             return
         }
-        // Return to the start-fishing surface so both challengers enter the same flow.
-        if phase == .review || phase == .completed {
+        if trip?.isLive == true || phase == .fishing || phase == .paused {
+            // Re-show only when this PK trip never finished initial gear setup.
+            if trip?.challengeEffectiveStartedAt == nil {
+                presentChallengeTripSetupIfNeeded()
+            } else {
+                showChallengeTripSetupPrompt = false
+            }
             return
         }
-        phase = .ready
+        // Go straight into fishing (+ setup popup if needed). Never park on Workbench ready
+        // with a Start Fishing button for live PK matchups.
         errorMessage = nil
-        if banner.locksMethod && banner.locksBait {
-            showToast("Challenge linked · gear locked by host · start fishing when ready")
-        } else if banner.locksMethod || banner.locksBait {
-            showToast("Challenge linked · some gear is locked · finish the rest then start")
-        } else {
-            showToast("Challenge linked · choose method & bait, then start fishing")
+        startChallengeFishing()
+    }
+
+    /// Starts a challenge-linked trip without requiring Workbench pre-fill of method/bait.
+    func startChallengeFishing() {
+        if isReviewHoldActive || phase == .review {
+            return
+        }
+        if let endsAt = resolvedChallengeEndsAt, Date() >= endsAt {
+            errorMessage = nil
+            showToast("This challenge window has already ended.")
+            return
+        }
+        if trip?.isLive == true {
+            phase = trip?.status == .paused ? .paused : .fishing
+            if trip?.challengeEffectiveStartedAt == nil {
+                presentChallengeTripSetupIfNeeded()
+            } else {
+                showChallengeTripSetupPrompt = false
+            }
+            return
+        }
+        do {
+            let spotRef: SpotRef? = {
+                if let selectedSpot {
+                    return SpotRef(
+                        id: selectedSpot.id,
+                        name: selectedSpot.name,
+                        latitude: selectedSpot.latitude,
+                        longitude: selectedSpot.longitude
+                    )
+                }
+                return nil
+            }()
+            let note = selectedBaitNote.trimmingCharacters(in: .whitespacesAndNewlines)
+            let gearReady = hasChosenStartMethod && hasChosenStartBait
+            let startedAt = Date()
+            let started = try coordinator.startTrip(
+                StartTripInput(
+                    spot: spotRef,
+                    methodName: methodName,
+                    lure: selectedLure,
+                    baitNote: note.isEmpty ? nil : note,
+                    startedAt: startedAt,
+                    challengeID: challengeBanner?.challengeID,
+                    challengeEndsAt: challengeBanner?.endsAt,
+                    challengeRequiresCatchPhoto: challengeBanner?.requiresCatchPhoto ?? false,
+                    // Locked / pre-filled gear → effective time starts with the match.
+                    // Otherwise wait until the forced setup popup is confirmed.
+                    challengeEffectiveStartedAt: gearReady ? startedAt : nil
+                )
+            )
+            trip = started
+            phase = .fishing
+            startTicker()
+            reloadCatalog()
+            errorMessage = nil
+            presentChallengeTripSetupIfNeeded()
+        } catch {
+            if !NetworkError.isCancellation(error) { errorMessage = error.localizedDescription }
+        }
+    }
+
+    func presentChallengeTripSetupIfNeeded() {
+        // Popup is only for initial PK entry without fishing gear state.
+        guard needsChallengeTripSetup else {
+            showChallengeTripSetupPrompt = false
+            // Locked / pre-filled gear: start effective time immediately.
+            beginChallengeEffectiveTimeIfNeeded()
+            return
+        }
+        showChallengeTripSetupPrompt = true
+    }
+
+    func dismissChallengeTripSetupPrompt() {
+        let shouldStartEffectiveClock = !needsChallengeTripSetup && trip?.isLive == true
+        showChallengeTripSetupPrompt = false
+        if shouldStartEffectiveClock {
+            beginChallengeEffectiveTimeIfNeeded()
+        }
+    }
+
+    /// Starts PK effective fishing time once method + bait are confirmed.
+    private func beginChallengeEffectiveTimeIfNeeded() {
+        guard isChallengeLinkedTrip,
+              trip?.challengeEffectiveStartedAt == nil,
+              !needsChallengeTripSetup,
+              trip?.isLive == true else { return }
+        do {
+            trip = try coordinator.markChallengeEffectiveStart()
+            errorMessage = nil
+        } catch {
+            if !NetworkError.isCancellation(error) { errorMessage = error.localizedDescription }
+        }
+    }
+
+    private func refreshChallengeTripSetupPromptAfterEdit() {
+        // Forced setup: stay up until method + bait are chosen; then keep showing so user taps Continue.
+        if needsChallengeTripSetup {
+            showChallengeTripSetupPrompt = true
         }
     }
 
     func clearChallengeBanner() {
         challengeBanner = nil
+        showChallengeTripSetupPrompt = false
     }
 
     var resolvedChallengeEndsAt: Date? {
@@ -1160,10 +1357,12 @@ final class WorkbenchViewModel {
                 return
             }
             trip = try coordinator.switchLure(to: lure, note: resolvedBaitNote())
+            selectedLure = lure
             phase = trip?.status == .paused ? .paused : .fishing
             activeSheet = nil
             reloadCatalog()
             showToast("Bait / lure updated")
+            refreshChallengeTripSetupPromptAfterEdit()
         } catch {
             if !NetworkError.isCancellation(error) { errorMessage = error.localizedDescription }
         }
@@ -1177,6 +1376,11 @@ final class WorkbenchViewModel {
 
     @MainActor
     private func saveCatchAsync() async {
+        guard !isSavingCatch else { return }
+        isSavingCatch = true
+        errorMessage = nil
+        defer { isSavingCatch = false }
+
         do {
             let speciesID: String?
             let species: String
@@ -1212,6 +1416,9 @@ final class WorkbenchViewModel {
                 photoFileName = saved.objectPath
                 // Only persist a public URL after a successful remote upload.
                 photoURL = saved.uploaded ? saved.publicURL?.absoluteString : nil
+                if UserDefaultsPreferencesStore().bool(forKey: AppPreferenceKey.saveCatchPhotosToAlbum) {
+                    _ = await CatchPhotoAlbumSaver.saveJPEGIfAllowed(catchPhotoData)
+                }
             }
 
             if requiresCatchPhotoForChallenge, photoFileName == nil {
@@ -1246,6 +1453,7 @@ final class WorkbenchViewModel {
             )
             lastLoggedCatchID = trip?.catches.first(where: { !previousIDs.contains($0.id) })?.id
             phase = trip?.status == .paused ? .paused : .fishing
+            isSavingCatch = false
             dismissCollectCatch()
             showToast("Catch saved", allowsUndo: true)
         } catch {
@@ -1307,20 +1515,20 @@ final class WorkbenchViewModel {
             checkChallengeAutoEnd(force: true)
             return
         }
-        endTripNow(at: Date(), toast: nil)
+        enterReviewDashboard(toast: nil)
     }
 
     /// Either angler can leave early; current catches settle after the trip is saved.
     func beginChallengeExitMatch() {
         guard allowsChallengeExitMatch else { return }
         pendingChallengeSettlement = .earlySettle
-        endTripNow(
-            at: Date(),
-            toast: "Match exited · save this trip to settle scores"
+        enterReviewDashboard(
+            toast: "Match exited · save this trip to lock your score"
         )
     }
 
-    private func endTripNow(at date: Date, toast: String?) {
+    /// Opens the save dashboard while keeping the trip live under a pause hold.
+    private func enterReviewDashboard(toast: String?) {
         guard phase == .fishing || phase == .paused else { return }
         guard !isEndingTrip else { return }
         isEndingTrip = true
@@ -1328,9 +1536,12 @@ final class WorkbenchViewModel {
 
         do {
             errorMessage = nil
-            trip = try coordinator.beginEnding(at: date)
+            let hold = try coordinator.enterReviewHold()
+            trip = hold.trip
+            reviewHoldStartedWhilePaused = hold.wasAlreadyPaused
+            isReviewHoldActive = true
             phase = .review
-            stopTicker()
+            startTicker()
             weatherEditor.resetForNewReview()
             if let trip {
                 weatherEditor.bindTripID(trip.id)
@@ -1354,11 +1565,10 @@ final class WorkbenchViewModel {
         if pendingChallengeSettlement == nil {
             pendingChallengeSettlement = .normalSubmit
         }
-        endTripNow(
-            at: min(moment, endsAt),
+        enterReviewDashboard(
             toast: pendingChallengeSettlement == .earlySettle
                 ? "Match settled early · save this trip"
-                : "Challenge window ended · trip closed automatically"
+                : "Challenge window ended · save this trip"
         )
     }
 
@@ -1380,8 +1590,7 @@ final class WorkbenchViewModel {
         if challenge.result != nil {
             if phase == .fishing || phase == .paused {
                 pendingChallengeSettlement = .normalSubmit
-                endTripNow(
-                    at: Date(),
+                enterReviewDashboard(
                     toast: "Match finished · save this trip to keep your log"
                 )
             }
@@ -1411,9 +1620,16 @@ final class WorkbenchViewModel {
         weatherEditor.cancelInFlightFetch()
         weatherEditor.clearDraft(tripID: tripID)
         weatherEditor.resetForNewReview()
+        let stayOnBreak = isReviewHoldActive && reviewHoldStartedWhilePaused
         do {
-            trip = try coordinator.reopenForContinuedFishing()
-            phase = .fishing
+            // Leaving without Save cancels an early-exit settle intent.
+            if pendingChallengeSettlement == .earlySettle {
+                pendingChallengeSettlement = nil
+            }
+            trip = try coordinator.reopenForContinuedFishing(resumeFishing: !stayOnBreak)
+            isReviewHoldActive = false
+            reviewHoldStartedWhilePaused = false
+            phase = stayOnBreak ? .paused : .fishing
             startTicker()
         } catch {
             if !NetworkError.isCancellation(error) { errorMessage = error.localizedDescription }
@@ -1424,9 +1640,10 @@ final class WorkbenchViewModel {
         guard let activeTrip = trip else { return }
         weatherEditor.persistDraft(tripID: activeTrip.id)
 
+        let endMoment = Date()
         guard let weatherPayload = weatherEditor.buildConfirmedPayload(
             tripID: activeTrip.id,
-            tripEndedAt: activeTrip.endedAt
+            tripEndedAt: activeTrip.endedAt ?? endMoment
         ) else {
             errorMessage = "Fix the highlighted weather fields before saving."
             return
@@ -1437,6 +1654,8 @@ final class WorkbenchViewModel {
 
         do {
             errorMessage = nil
+            // Save is the real end: close the review-hold pause and stamp endedAt.
+            trip = try coordinator.finalizeEnding(at: endMoment)
             try weatherSnapshotStore.upsertSnapshot(weatherPayload)
             try weatherSnapshotStore.deleteDraft(tripID: activeTrip.id)
 
@@ -1450,6 +1669,8 @@ final class WorkbenchViewModel {
             completedWeatherSnapshot = weatherPayload
             completedTrip = finished
             trip = nil
+            isReviewHoldActive = false
+            reviewHoldStartedWhilePaused = false
             stopTicker()
             let settlement = pendingChallengeSettlement
             let challengeID = finished.challengeID
@@ -1551,6 +1772,8 @@ final class WorkbenchViewModel {
             completedTrip = nil
             completedWeatherSnapshot = nil
             pendingChallengeSettlement = nil
+            isReviewHoldActive = false
+            reviewHoldStartedWhilePaused = false
             weatherNote = ""
             tideNote = ""
             notes = ""
@@ -1569,6 +1792,9 @@ final class WorkbenchViewModel {
         selectedLure = .notRecorded
         selectedBaitNote = ""
         errorMessage = nil
+        showChallengeTripSetupPrompt = false
+        isReviewHoldActive = false
+        reviewHoldStartedWhilePaused = false
     }
 
     private func prepareBaitPicker(from lure: LureRef) {

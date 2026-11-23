@@ -26,6 +26,8 @@ struct StartTripInput {
     var challengeID: String? = nil
     var challengeEndsAt: Date? = nil
     var challengeRequiresCatchPhoto: Bool = false
+    /// When set, PK effective time starts here. Omit while challenge setup is still open.
+    var challengeEffectiveStartedAt: Date? = nil
 }
 
 struct LogCatchInput {
@@ -102,10 +104,14 @@ final class TripSessionCoordinator {
             hasUnknownLureTiming: false,
             challengeID: input.challengeID,
             challengeEndsAt: input.challengeEndsAt,
-            challengeRequiresCatchPhoto: input.challengeRequiresCatchPhoto
+            challengeRequiresCatchPhoto: input.challengeRequiresCatchPhoto,
+            challengeEffectiveStartedAt: input.challengeEffectiveStartedAt
         )
 
-        catalog.saveLastMethodName(input.methodName)
+        let trimmedMethod = input.methodName.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !trimmedMethod.isEmpty {
+            catalog.saveLastMethodName(trimmedMethod)
+        }
         if !input.lure.isUnrecorded {
             try catalog.rememberLureUsage(
                 LureRecord(
@@ -264,6 +270,46 @@ final class TripSessionCoordinator {
         return trip
     }
 
+    /// Enter the save/review dashboard without ending the trip: pause if fishing,
+    /// or keep the current open break so review time stays inside that pause.
+    @discardableResult
+    func enterReviewHold(at date: Date = Date()) throws -> (trip: TripSession, wasAlreadyPaused: Bool) {
+        var trip = try requireActiveTrip()
+        guard trip.endedAt == nil else {
+            throw TripSessionError.invalidState("Trip already ended")
+        }
+        let wasAlreadyPaused = trip.status == .paused
+        if trip.status == .active {
+            trip.status = .paused
+            trip.pauses.append(
+                PauseInterval(id: UUID().uuidString, startedAt: date, endedAt: nil)
+            )
+            try tripStore.saveActiveTrip(trip)
+        }
+        return (trip, wasAlreadyPaused)
+    }
+
+    /// Closes an open review-hold pause and sets `endedAt` so the trip can be saved.
+    func finalizeEnding(at date: Date = Date()) throws -> TripSession {
+        var trip = try requireActiveTrip()
+        if trip.endedAt != nil {
+            return trip
+        }
+        if trip.status == .paused, let index = trip.pauses.lastIndex(where: { $0.endedAt == nil }) {
+            trip.pauses[index].endedAt = date
+        }
+        trip.status = .active
+        trip.endedAt = date
+        if let index = trip.segments.lastIndex(where: { $0.endedAt == nil }) {
+            trip.segments[index].endedAt = date
+        }
+        if let index = trip.methodSegments.lastIndex(where: { $0.endedAt == nil }) {
+            trip.methodSegments[index].endedAt = date
+        }
+        try tripStore.saveActiveTrip(trip)
+        return trip
+    }
+
     func saveAndComplete(
         weatherNote: String?,
         tideNote: String?,
@@ -271,8 +317,8 @@ final class TripSessionCoordinator {
         spot: SpotRef?
     ) throws -> TripSession {
         var trip = try requireActiveTrip()
-        guard trip.endedAt != nil else {
-            throw TripSessionError.invalidState("End the trip before saving")
+        if trip.endedAt == nil {
+            trip = try finalizeEnding()
         }
 
         trip.weatherNote = weatherNote
@@ -295,13 +341,26 @@ final class TripSessionCoordinator {
         try tripStore.upsertCompletedTrip(completed)
     }
 
-    func reopenForContinuedFishing(at date: Date = Date()) throws -> TripSession {
+    /// Leave the review dashboard and continue the live trip.
+    /// - Parameter resumeFishing: when true, end the open pause; when false, stay on break.
+    func reopenForContinuedFishing(
+        resumeFishing: Bool = true,
+        at date: Date = Date()
+    ) throws -> TripSession {
         var trip = try requireActiveTrip()
-        guard let reviewStartedAt = trip.endedAt else {
-            throw TripSessionError.invalidState("Trip is already open")
+
+        // New path: review hold keeps the trip live (paused) without endedAt.
+        if trip.endedAt == nil {
+            guard trip.status == .paused else { return trip }
+            if resumeFishing {
+                return try resume(at: date)
+            }
+            return trip
         }
 
-        // Review / confirmation time is treated as a pause, not effective fishing time.
+        let reviewStartedAt = trip.endedAt!
+
+        // Legacy path: hard-ended review — treat confirmation time as a pause.
         trip.pauses.append(
             PauseInterval(id: UUID().uuidString, startedAt: reviewStartedAt, endedAt: date)
         )
@@ -352,6 +411,38 @@ final class TripSessionCoordinator {
         return trip
     }
 
+    /// Starts the PK effective-time clock after method/bait setup (or immediately when gear is locked).
+    func markChallengeEffectiveStart(at date: Date = Date()) throws -> TripSession {
+        var trip = try requireActiveTrip()
+        guard trip.challengeID != nil else {
+            throw TripSessionError.invalidState("Trip is not linked to a challenge")
+        }
+        guard trip.challengeEffectiveStartedAt == nil else { return trip }
+
+        trip.challengeEffectiveStartedAt = date
+        // Drop gear segments that only existed during the pre-effective setup window.
+        trip.segments.removeAll { segment in
+            guard let ended = segment.endedAt else { return false }
+            return ended <= date
+        }
+        trip.methodSegments.removeAll { segment in
+            guard let ended = segment.endedAt else { return false }
+            return ended <= date
+        }
+        // Align open gear segments so bait/method stats match the effective window.
+        if let index = trip.segments.lastIndex(where: { $0.endedAt == nil }),
+           trip.segments[index].startedAt < date {
+            trip.segments[index].startedAt = date
+        }
+        if let index = trip.methodSegments.lastIndex(where: { $0.endedAt == nil }),
+           trip.methodSegments[index].startedAt < date {
+            trip.methodSegments[index].startedAt = date
+        }
+        trip.updatedAt = date
+        try tripStore.saveActiveTrip(trip)
+        return trip
+    }
+
     func updateActiveTripMethod(_ methodName: String, at date: Date = Date()) throws -> TripSession {
         var trip = try requireActiveTrip()
         guard trip.status == .active || trip.status == .paused else {
@@ -375,7 +466,11 @@ final class TripSessionCoordinator {
         }
 
         if let index = trip.methodSegments.lastIndex(where: { $0.endedAt == nil }) {
-            if trip.methodSegments[index].methodName == trimmed {
+            let current = trip.methodSegments[index].methodName
+                .trimmingCharacters(in: .whitespacesAndNewlines)
+            // Same method, or first fill after challenge auto-start with empty method.
+            if current.isEmpty || current == trimmed {
+                trip.methodSegments[index].methodName = trimmed
                 trip.methodName = trimmed
                 catalog.saveLastMethodName(trimmed)
                 try tripStore.saveActiveTrip(trip)

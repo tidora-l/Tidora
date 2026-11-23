@@ -9,6 +9,35 @@ struct AnglerAccountView: View {
     var body: some View {
         List {
             Section {
+                Toggle(isOn: Binding(
+                    get: { viewModel.saveCatchPhotosToAlbum },
+                    set: { viewModel.setSaveCatchPhotosToAlbum($0) }
+                )) {
+                    HStack(spacing: 12) {
+                        Image(systemName: "photo.on.rectangle.angled")
+                            .font(.system(size: 14, weight: .semibold))
+                            .foregroundStyle(.white)
+                            .frame(width: 30, height: 30)
+                            .background(WorkbenchTheme.mint)
+                            .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text("Save catch photos to album")
+                                .font(.system(size: 16, weight: .semibold))
+                                .foregroundStyle(WorkbenchTheme.ink)
+                            Text("Also copy each fishing catch photo into Photos")
+                                .font(.system(size: 12))
+                                .foregroundStyle(WorkbenchTheme.secondary)
+                        }
+                    }
+                }
+                .tint(WorkbenchTheme.mint)
+            } header: {
+                Text("Catch Photos")
+            } footer: {
+                Text("When enabled, every catch photo you log while fishing is saved to this iPhone’s photo library. Requires Photos add permission.")
+            }
+
+            Section {
                 if viewModel.isSignedIn {
                     AnglerSettingsIconRow(
                         icon: "person.fill",
@@ -210,11 +239,11 @@ struct AnglerBlockedUsersView: View {
                 }
             } else if viewModel.isLoadingBlockedUsers && viewModel.blockedUsers.isEmpty {
                 Section {
-                    HStack(spacing: 12) {
-                        ProgressView()
-                        Text("Loading blocked users…")
-                            .foregroundStyle(WorkbenchTheme.secondary)
-                    }
+                    PageLoadingView(style: .embedded, size: 120, message: "Loading blocked users…")
+                        .frame(maxWidth: .infinity)
+                        .frame(height: 180)
+                        .listRowInsets(EdgeInsets())
+                        .listRowBackground(Color.white)
                 }
             } else if viewModel.blockedUsers.isEmpty {
                 Section {

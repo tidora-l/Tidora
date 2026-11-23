@@ -1,4 +1,3 @@
-import AppTrackingTransparency
 import UIKit
 import UserNotifications
 
@@ -19,7 +18,8 @@ final class TidoraAppDelegate: NSObject, UIApplicationDelegate, UNUserNotificati
     func applicationDidBecomeActive(_ application: UIApplication) {
         syncKeyWindowIfNeeded()
         UniMiniAppManager.shared.applicationDidBecomeActive(application)
-        requestAppTrackingIfNeeded()
+        // ATT → Push serial on first activation; 40s independent fallback is scheduled inside.
+        LaunchPermissionSequencer.shared.startOnAppBecameActive()
     }
 
     private func syncKeyWindowIfNeeded() {
@@ -32,12 +32,6 @@ final class TidoraAppDelegate: NSObject, UIApplicationDelegate, UNUserNotificati
             .compactMap { $0 as? UIWindowScene }
             .flatMap(\.windows)
             .first
-    }
-
-    /// Sheep hosts ATT on become-active via ATTrackingManager; keep the same timing for WGT/Adjust.
-    private func requestAppTrackingIfNeeded() {
-        guard #available(iOS 14, *) else { return }
-        ATTrackingManager.requestTrackingAuthorization { _ in }
     }
 
     func applicationWillResignActive(_ application: UIApplication) {

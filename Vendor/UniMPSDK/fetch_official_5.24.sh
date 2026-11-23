@@ -19,4 +19,6 @@ mv "UniMPSDK_iOS@5.24/UniMPSDK/license.md" UniMPSDK/license.md
 mv "UniMPSDK_iOS@5.24/UniMPSDK/Features/Libs/liblibXHR.a" UniMPSDK/XMLHttpRequest/Libs/
 mv "UniMPSDK_iOS@5.24/UniMPSDK/Features/Libs/liblibLog.a" UniMPSDK/Log/Libs/
 rm -rf "UniMPSDK_iOS@5.24" __MACOSX
+# Silence "No platform load command found" linker warnings from older .o files.
+zsh "$(cd "$(dirname "$0")" && pwd)/patch_missing_platform.sh"
 echo "Updated Vendor/UniMPSDK to official 5.24. Run: pod install --no-repo-update"

@@ -24,9 +24,22 @@ final class RemoteChallengesStore: ChallengesPort {
         let mine = try await mineTask
         let discover = try await discoverTask
 
+        // Discover first, then mine wins — mine carries the signed-in angler's
+        // participation / pending applications that public discover often strips.
         var merged: [String: FishingChallenge] = [:]
-        for item in mine + discover {
+        for item in discover {
             merged[item.id] = item
+        }
+        for item in mine {
+            merged[item.id] = item
+        }
+        // Keep richer local application lists if a refresh payload omitted them.
+        for (id, previous) in memory {
+            guard var current = merged[id] else { continue }
+            if current.applications.isEmpty, !previous.applications.isEmpty {
+                current.applications = previous.applications
+                merged[id] = current
+            }
         }
         let list = Array(merged.values)
         memory = merged
@@ -135,6 +148,10 @@ final class RemoteChallengesStore: ChallengesPort {
             return Array(memory.values)
         }
         return (try? localCache.loadChallenges()) ?? []
+    }
+
+    func upsertCachedChallenge(_ challenge: FishingChallenge) {
+        remember(challenge)
     }
 
     private func remember(_ challenge: FishingChallenge) {

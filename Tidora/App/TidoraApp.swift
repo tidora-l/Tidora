@@ -32,6 +32,8 @@ struct TidoraApp: App {
             RootShellView(composition: composition)
                 .onChange(of: scenePhase) { _, newPhase in
                     if newPhase == .active {
+                        // Backup trigger for ATT → Push (AppDelegate also starts this).
+                        LaunchPermissionSequencer.shared.startOnAppBecameActive()
                         composition.handleSceneBecameActive()
                     }
                 }

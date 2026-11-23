@@ -1,11 +1,42 @@
 import SwiftUI
+import UIKit
 
 struct ChallengeCardView: View {
     let challenge: FishingChallenge
     var showsApplyHint: Bool = false
+    /// Compact public-list style: shorter meta row and optional join CTA on the card.
+    var style: Style = .standard
+    var isJoinBusy: Bool = false
+    var onJoin: (() -> Void)? = nil
+    var onOpenDetail: (() -> Void)? = nil
+
+    enum Style {
+        case standard
+        case publicCompact
+    }
+
+    /// When set, card can show “Awaiting” for early-exit log rows still waiting on opponent.
+    var viewerUserID: String? = nil
+    /// Signed-in angler's on-device photo cache, used when this card includes them.
+    var viewerLocalAvatar: UIImage? = nil
 
     private var status: ChallengeLifecycleStatus {
         challenge.lifecycleStatus()
+    }
+
+    private var isAwaitingSettlement: Bool {
+        guard let viewerUserID else { return false }
+        return challenge.isAwaitingOpponentSettlement(for: viewerUserID)
+    }
+
+    private var statusTitle: String {
+        if isAwaitingSettlement { return "Awaiting" }
+        return status.title
+    }
+
+    private var displayStatusColor: Color {
+        if isAwaitingSettlement { return WorkbenchTheme.amber }
+        return statusColor
     }
 
     private var speciesText: String {
@@ -19,52 +50,64 @@ struct ChallengeCardView: View {
     var body: some View {
         HStack(alignment: .top, spacing: 0) {
             RoundedRectangle(cornerRadius: 2, style: .continuous)
-                .fill(statusColor)
+                .fill(displayStatusColor)
                 .frame(width: 4)
                 .padding(.vertical, 4)
 
-            VStack(alignment: .leading, spacing: 14) {
-                HStack(alignment: .top, spacing: 12) {
-                    VStack(alignment: .leading, spacing: 6) {
-                        Text(status.title.uppercased())
-                            .font(.system(size: 10, weight: .bold))
-                            .tracking(0.9)
-                            .foregroundStyle(statusColor)
+            VStack(alignment: .leading, spacing: style == .publicCompact ? 12 : 14) {
+                VStack(alignment: .leading, spacing: style == .publicCompact ? 12 : 14) {
+                    HStack(alignment: .top, spacing: 12) {
+                        VStack(alignment: .leading, spacing: 6) {
+                            Text(statusTitle.uppercased())
+                                .font(.system(size: 10, weight: .bold))
+                                .tracking(0.9)
+                                .foregroundStyle(displayStatusColor)
 
-                        Text(challenge.name)
-                            .font(.system(size: 18, weight: .bold, design: .serif))
-                            .foregroundStyle(WorkbenchTheme.ink)
-                            .lineLimit(2)
-                            .fixedSize(horizontal: false, vertical: true)
+                            Text(challenge.name)
+                                .font(.system(size: style == .publicCompact ? 17 : 18, weight: .bold, design: .serif))
+                                .foregroundStyle(WorkbenchTheme.ink)
+                                .lineLimit(2)
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
+
+                        Spacer(minLength: 8)
+
+                        Image(systemName: "chevron.right")
+                            .font(.system(size: 12, weight: .semibold))
+                            .foregroundStyle(WorkbenchTheme.secondary.opacity(0.7))
+                            .padding(.top, 4)
                     }
 
-                    Spacer(minLength: 8)
+                    opponentsRow
 
-                    Image(systemName: "chevron.right")
-                        .font(.system(size: 12, weight: .semibold))
-                        .foregroundStyle(WorkbenchTheme.secondary.opacity(0.7))
-                        .padding(.top, 4)
+                    if style == .publicCompact {
+                        compactMetaRow
+                    } else {
+                        Divider().overlay(WorkbenchTheme.hairline)
+
+                        HStack(spacing: 0) {
+                            metaBlock(title: "When", value: shortWhen)
+                            metaBlock(title: "Rule", value: challenge.winRule.shortTitle)
+                            metaBlock(title: "Species", value: speciesText)
+                        }
+                    }
+
+                    if showsApplyHint, style != .publicCompact {
+                        Text("Public · open slot · request to join")
+                            .font(.system(size: 12, weight: .semibold))
+                            .foregroundStyle(WorkbenchTheme.deepSea)
+                    }
                 }
+                .contentShape(Rectangle())
+                .modifier(OptionalTapModifier(handler: onOpenDetail))
 
-                opponentsRow
-
-                Divider().overlay(WorkbenchTheme.hairline)
-
-                HStack(spacing: 0) {
-                    metaBlock(title: "When", value: shortWhen)
-                    metaBlock(title: "Rule", value: challenge.winRule.shortTitle)
-                    metaBlock(title: "Species", value: speciesText)
-                }
-
-                if showsApplyHint {
-                    Text("Public · open slot · request to join")
-                        .font(.system(size: 12, weight: .semibold))
-                        .foregroundStyle(WorkbenchTheme.deepSea)
+                if style == .publicCompact {
+                    publicJoinFooter
                 }
             }
             .padding(.leading, 14)
             .padding(.trailing, 16)
-            .padding(.vertical, 16)
+            .padding(.vertical, style == .publicCompact ? 14 : 16)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(WorkbenchTheme.surface)
@@ -73,6 +116,66 @@ struct ChallengeCardView: View {
             RoundedRectangle(cornerRadius: 20, style: .continuous)
                 .stroke(WorkbenchTheme.hairline, lineWidth: 1)
         )
+    }
+
+    private var compactMetaRow: some View {
+        Text("\(shortWhen) · \(challenge.winRule.shortTitle) · \(speciesText)")
+            .font(.system(size: 12, weight: .medium))
+            .foregroundStyle(WorkbenchTheme.secondary)
+            .lineLimit(1)
+            .minimumScaleFactor(0.85)
+    }
+
+    private var viewerJoinRelation: ChallengeViewerJoinRelation {
+        guard let viewerUserID, !viewerUserID.isEmpty else { return .available }
+        return challenge.viewerJoinRelation(for: viewerUserID)
+    }
+
+    @ViewBuilder
+    private var publicJoinFooter: some View {
+        switch viewerJoinRelation {
+        case .joined:
+            joinStatusBanner(
+                title: "You're in this matchup",
+                tint: WorkbenchTheme.mint.opacity(0.2),
+                foreground: WorkbenchTheme.deepSea
+            )
+        case .requestPending:
+            joinStatusBanner(
+                title: "Request sent · waiting for host",
+                tint: WorkbenchTheme.amber.opacity(0.18),
+                foreground: WorkbenchTheme.amber
+            )
+        case .available:
+            if let onJoin {
+                Button(action: onJoin) {
+                    Text(isJoinBusy ? "Sending…" : "Request to join")
+                        .font(.system(size: 14, weight: .semibold))
+                        .foregroundStyle(.white)
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 11)
+                        .background(WorkbenchTheme.deepSea.opacity(isJoinBusy ? 0.55 : 1))
+                        .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                }
+                .buttonStyle(.plain)
+                .disabled(isJoinBusy)
+            }
+        }
+    }
+
+    private func joinStatusBanner(title: String, tint: Color, foreground: Color) -> some View {
+        Text(title)
+            .font(.system(size: 13, weight: .semibold))
+            .foregroundStyle(foreground)
+            .frame(maxWidth: .infinity)
+            .padding(.vertical, 11)
+            .background(tint)
+            .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+    }
+
+    private func avatarURL(for participant: ChallengeParticipant) -> String? {
+        let stored = participant.avatarURL?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        return stored.isEmpty ? nil : stored
     }
 
     private var opponentsRow: some View {
@@ -94,7 +197,16 @@ struct ChallengeCardView: View {
     private var avatarStack: some View {
         HStack(spacing: -8) {
             ForEach(Array(displayParticipants.enumerated()), id: \.element.id) { index, participant in
-                initialsBubble(participant.displayName, index: index)
+                ChallengeUserAvatar(
+                    name: participant.displayName,
+                    localImage: participant.id == viewerUserID ? viewerLocalAvatar : nil,
+                    remoteURL: avatarURL(for: participant),
+                    size: 32,
+                    fontSize: 11,
+                    showsRing: false
+                )
+                .overlay(Circle().stroke(WorkbenchTheme.surface, lineWidth: 2))
+                .zIndex(Double(2 - index))
             }
             if challenge.participants.count < challenge.capacity {
                 ZStack {
@@ -155,16 +267,17 @@ struct ChallengeCardView: View {
         .frame(maxWidth: .infinity, alignment: .leading)
     }
 
-    private func initialsBubble(_ name: String, index: Int) -> some View {
-        let initials = name.split(separator: " ").prefix(2).compactMap { $0.first }.map(String.init).joined()
-        return Text(initials.isEmpty ? "?" : initials.uppercased())
-            .font(.system(size: 11, weight: .bold))
-            .foregroundStyle(.white)
-            .frame(width: 32, height: 32)
-            .background(
-                Circle().fill(index == 0 ? WorkbenchTheme.deepSea : Color(red: 0.18, green: 0.36, blue: 0.42))
-            )
-            .overlay(Circle().stroke(WorkbenchTheme.surface, lineWidth: 2))
-            .zIndex(Double(2 - index))
+}
+
+/// Applies `onTapGesture` only when a handler exists so parent Buttons keep working.
+private struct OptionalTapModifier: ViewModifier {
+    var handler: (() -> Void)?
+
+    func body(content: Content) -> some View {
+        if let handler {
+            content.onTapGesture(perform: handler)
+        } else {
+            content
+        }
     }
 }

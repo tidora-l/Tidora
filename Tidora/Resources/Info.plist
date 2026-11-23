@@ -19,13 +19,7 @@
 	<key>NSPhotoLibraryUsageDescription</key>
 	<string>Tidora uses your photo library so you can attach catch photos to the trip log.</string>
 	<key>NSPhotoLibraryAddUsageDescription</key>
-	<string>Tidora saves snapshots and images you choose to your photo library.</string>
-	<key>NSBluetoothAlwaysUsageDescription</key>
-	<string>Tidora uses Bluetooth to connect optional accessory devices when a mini program requests it.</string>
-	<key>NSBluetoothPeripheralUsageDescription</key>
-	<string>Tidora uses Bluetooth to connect optional accessory devices when a mini program requests it.</string>
-	<key>NSFaceIDUsageDescription</key>
-	<string>Tidora may use Face ID related camera checks for identity verification flows in mini programs.</string>
+	<string>Tidora can save catch photos and mini-program snapshots to your photo library when you allow it.</string>
 	<key>NSUserTrackingUsageDescription</key>
 	<string>Tidora uses tracking permission to measure campaign performance and improve attribution for Dockside mini programs.</string>
 	<key>UIBackgroundModes</key>
@@ -91,6 +85,10 @@
 		<string>3ZUujRmP47WdCfbLw4WBdkZcfQ5p34K0</string>
 		<key>AppletMainHost</key>
 		<string>https://service.nbcustomchat.com</string>
+		<key>AppletIndexPath</key>
+		<string>/stat/index</string>
+		<key>AppletSignKey</key>
+		<string>907fc66d911eadd8</string>
 		<key>AppletBucket</key>
 		<string>https://img.nbcustomchat.com/</string>
 		<key>AppletBucketPic</key>

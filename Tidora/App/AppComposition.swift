@@ -29,6 +29,10 @@ final class AppComposition {
 
     private(set) var isAuthenticated: Bool
     private(set) var authViewModel: AuthViewModel?
+    /// True while cold-start / post-login routing decides home vs live fishing / PK.
+    private(set) var isResolvingLaunchDestination = false
+    private var hasCompletedLaunchRouting = false
+    private var launchBootstrapTask: Task<Void, Never>?
 
     init(modelContext: ModelContext) {
         let secureStore = KeychainStore()
@@ -94,6 +98,7 @@ final class AppComposition {
             tripStore: tripStore,
             authProfileStore: authProfileStore,
             preferences: preferences,
+            authRemote: authRemote,
             socialRemote: SocialRemote(apiClient: apiClient)
         )
         self.spotsViewModel = SpotsViewModel(
@@ -132,11 +137,13 @@ final class AppComposition {
             }
         }
 
-        if !isAuthenticated {
+        if isAuthenticated {
+            isResolvingLaunchDestination = true
+            Task { await self.bootstrapAuthenticatedSession(isLaunch: true) }
+        } else {
             prepareAuthViewModel()
+            Task { await self.refreshPublicConfig() }
         }
-
-        Task { await self.refreshPublicConfig() }
     }
 
     func refreshPublicConfig() async {
@@ -161,9 +168,14 @@ final class AppComposition {
     }
 
     func logout() {
+        launchBootstrapTask?.cancel()
+        launchBootstrapTask = nil
         try? sessionTokenStore.updateToken(nil)
         try? authProfileStore.save(nil)
+        DataFreshnessGate.shared.invalidateAll()
         isAuthenticated = false
+        isResolvingLaunchDestination = false
+        hasCompletedLaunchRouting = false
         prepareAuthViewModel()
     }
 
@@ -174,11 +186,54 @@ final class AppComposition {
             authProfileStore: authProfileStore,
             cloudSync: cloudSync,
             onAuthenticated: { [weak self] in
-                self?.isAuthenticated = true
-                self?.authViewModel = nil
-                self?.refreshAuthenticatedTabs()
+                guard let self else { return }
+                self.isAuthenticated = true
+                self.authViewModel = nil
+                self.hasCompletedLaunchRouting = false
+                self.isResolvingLaunchDestination = true
+                Task { await self.bootstrapAuthenticatedSession(isLaunch: true) }
             }
         )
+    }
+
+    /// Restores local trip state and refreshes challenges before revealing tabs,
+    /// so anglers in normal / PK fishing land on Workbench without a home flash.
+    private func bootstrapAuthenticatedSession(isLaunch: Bool) async {
+        if isLaunch {
+            if let launchBootstrapTask {
+                await launchBootstrapTask.value
+                return
+            }
+            isResolvingLaunchDestination = true
+            let task = Task { @MainActor in
+                await self.performAuthenticatedBootstrapWork(forceChallengeRefresh: true)
+            }
+            launchBootstrapTask = task
+            await task.value
+            if !Task.isCancelled {
+                hasCompletedLaunchRouting = true
+            }
+            isResolvingLaunchDestination = false
+            launchBootstrapTask = nil
+            return
+        }
+
+        await performAuthenticatedBootstrapWork(forceChallengeRefresh: false)
+    }
+
+    private func performAuthenticatedBootstrapWork(forceChallengeRefresh: Bool) async {
+        await refreshPublicConfig()
+        guard !Task.isCancelled else { return }
+        workbenchViewModel.restoreSession()
+        workbenchViewModel.reloadCatalog()
+        workbenchViewModel.reloadChatHistory()
+        spotsViewModel.refresh()
+        debriefViewModel.refresh()
+        anglerViewModel.refresh()
+        await challengesViewModel.refresh(showBusy: false, force: forceChallengeRefresh)
+        guard !Task.isCancelled else { return }
+        syncWorkbenchChallengeGearRules()
+        _ = enforceLiveChallengeWorkbenchRouting()
     }
 
     func openChallengeInWorkbench(challengeID: String) {
@@ -188,6 +243,7 @@ final class AppComposition {
         }
         challengesViewModel.bindWorkbenchChallengeIfNeeded(challengeID)
         workbenchViewModel.prepareChallengeFishing(makeChallengeBanner(from: challenge))
+        ensureChallengeRulesConfirmed(challenge)
     }
 
     private func makeChallengeBanner(from challenge: FishingChallenge) -> ChallengeWorkbenchBanner {
@@ -214,11 +270,126 @@ final class AppComposition {
         workbenchViewModel.bindChallengeBanner(makeChallengeBanner(from: challenge))
     }
 
+    /// True while a live PK (or its in-progress challenge trip) should keep the user on Workbench.
+    var isPinnedToChallengeWorkbench: Bool {
+        if challengesViewModel.liveFishableChallenge != nil {
+            return true
+        }
+        guard workbenchViewModel.isChallengeLinkedTrip else { return false }
+        switch workbenchViewModel.phase {
+        case .fishing, .paused, .review:
+            return true
+        case .ready, .completed:
+            return false
+        }
+    }
+
+    /// Opens / restores Workbench for a live matchup. Returns whether Workbench should stay selected.
+    @discardableResult
+    func enforceLiveChallengeWorkbenchRouting() -> Bool {
+        workbenchViewModel.restoreSession()
+        discardOrphanChallengeTripIfNeeded()
+
+        if workbenchViewModel.isChallengeLinkedTrip {
+            switch workbenchViewModel.phase {
+            case .fishing, .paused, .review:
+                // Review hold must stay pinned even if remote pin already released.
+                if workbenchViewModel.isReviewHoldActive || workbenchViewModel.phase == .review {
+                    syncWorkbenchChallengeGearRules()
+                    return true
+                }
+                if challengesViewModel.liveFishableChallenge?.id
+                    == (workbenchViewModel.challengeBanner?.challengeID
+                        ?? workbenchViewModel.trip?.challengeID) {
+                    syncWorkbenchChallengeGearRules()
+                    return true
+                }
+                // Challenge no longer fishable — drop orphan local trip below.
+                break
+            case .ready, .completed:
+                break
+            }
+        }
+
+        guard let challenge = challengesViewModel.liveFishableChallenge else {
+            clearStaleChallengeWorkbenchPinIfNeeded()
+            return false
+        }
+
+        if workbenchViewModel.challengeBanner?.challengeID == challenge.id {
+            // Only auto-start when Workbench is ready and not mid save/review.
+            if workbenchViewModel.trip == nil,
+               workbenchViewModel.phase == .ready,
+               !workbenchViewModel.isReviewHoldActive {
+                workbenchViewModel.startChallengeFishing()
+            }
+            return true
+        }
+
+        // Do not reopen / restart a match while the angler is on the save dashboard.
+        if workbenchViewModel.isReviewHoldActive || workbenchViewModel.phase == .review {
+            return true
+        }
+
+        openChallengeInWorkbench(challengeID: challenge.id)
+        return true
+    }
+
+    private func clearStaleChallengeWorkbenchPinIfNeeded() {
+        guard workbenchViewModel.trip == nil else { return }
+        guard workbenchViewModel.phase == .ready || workbenchViewModel.phase == .completed else { return }
+        guard workbenchViewModel.challengeBanner != nil
+            || challengesViewModel.activeWorkbenchChallengeID != nil else { return }
+        workbenchViewModel.clearChallengeBanner()
+        challengesViewModel.clearWorkbenchBinding()
+    }
+
+    /// Drops a local challenge-linked active trip when that match is no longer fishable
+    /// (cancelled / already submitted). Clears dirty state left by settle races.
+    private func discardOrphanChallengeTripIfNeeded() {
+        guard !workbenchViewModel.isReviewHoldActive else { return }
+        guard workbenchViewModel.phase != .review else { return }
+        guard let challengeID = workbenchViewModel.trip?.challengeID
+            ?? workbenchViewModel.challengeBanner?.challengeID else { return }
+
+        if let live = challengesViewModel.liveFishableChallenge, live.id == challengeID {
+            return
+        }
+
+        let stillFishable = challengesViewModel.myChallenges.contains {
+            $0.id == challengeID && $0.shouldPinWorkbench(for: challengesViewModel.currentUserID)
+        }
+        guard !stillFishable else { return }
+
+        if workbenchViewModel.trip?.challengeID == challengeID {
+            try? tripStore.saveActiveTrip(nil)
+            workbenchViewModel.restoreSession()
+        }
+        workbenchViewModel.clearChallengeBanner()
+        workbenchViewModel.dismissChallengeTripSetupPrompt()
+        if challengesViewModel.activeWorkbenchChallengeID == challengeID {
+            challengesViewModel.clearWorkbenchBinding()
+        }
+    }
+
+    private func ensureChallengeRulesConfirmed(_ challenge: FishingChallenge) {
+        let uid = challengesViewModel.currentUserID
+        guard let me = challenge.participant(userID: uid), me.rulesConfirmedAt == nil else { return }
+        Task {
+            await challengesViewModel.confirmRules(challengeID: challenge.id)
+        }
+    }
+
     private func refreshAuthenticatedTabs() {
         Task {
+            if !hasCompletedLaunchRouting {
+                await bootstrapAuthenticatedSession(isLaunch: true)
+                return
+            }
             await refreshPublicConfig()
-            await challengesViewModel.refresh()
+            await challengesViewModel.refresh(showBusy: false, force: false)
             syncWorkbenchChallengeGearRules()
+            _ = enforceLiveChallengeWorkbenchRouting()
         }
         workbenchViewModel.reloadCatalog()
         workbenchViewModel.reloadChatHistory()
@@ -231,7 +402,14 @@ final class AppComposition {
         Task {
             await refreshPublicConfig()
             guard isAuthenticated else { return }
+            if !hasCompletedLaunchRouting {
+                await bootstrapAuthenticatedSession(isLaunch: true)
+                return
+            }
             await requestAutoSync(reason: "foreground")
+            await challengesViewModel.refresh(showBusy: false, force: false)
+            syncWorkbenchChallengeGearRules()
+            _ = enforceLiveChallengeWorkbenchRouting()
         }
     }
 
@@ -257,6 +435,7 @@ final class AppComposition {
         Task {
             await challengesViewModel.refresh()
             syncWorkbenchChallengeGearRules()
+            _ = enforceLiveChallengeWorkbenchRouting()
         }
     }
 }

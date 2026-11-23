@@ -550,7 +550,7 @@ enum InsightsStatsEngine {
                 .map(\.bait)
         }
 
-        var atlas: [InsightsSpeciesStat] = FishSpeciesCatalog.all.map { species in
+        let atlas: [InsightsSpeciesStat] = FishSpeciesCatalog.all.map { species in
             let key = "species.\(species.id)"
             let acc = map[key]
             let quantity = acc?.quantity ?? 0
