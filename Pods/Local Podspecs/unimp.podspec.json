@@ -1,0 +1,82 @@
+{
+  "name": "unimp",
+  "version": "5.24",
+  "summary": "DCloud UniMP SDK (local 5.24 Core)",
+  "homepage": "https://nativesupport.dcloud.net.cn/UniMPDocs/UseSdk/ios.html",
+  "license": {
+    "type": "Commercial",
+    "file": "license.md"
+  },
+  "authors": {
+    "DCloud": "https://www.dcloud.io"
+  },
+  "source": {
+    "path": "."
+  },
+  "platforms": {
+    "ios": "13.0"
+  },
+  "static_framework": true,
+  "default_subspecs": "Core",
+  "pod_target_xcconfig": {
+    "EXCLUDED_ARCHS[sdk=iphonesimulator*]": "arm64",
+    "OTHER_LDFLAGS": "$(inherited) -ObjC"
+  },
+  "user_target_xcconfig": {
+    "EXCLUDED_ARCHS[sdk=iphonesimulator*]": "arm64",
+    "OTHER_LDFLAGS": "$(inherited) -ObjC"
+  },
+  "subspecs": [
+    {
+      "name": "Core",
+      "public_header_files": "Core/Headers/**/*.h",
+      "source_files": "Core/Headers/**/*.h",
+      "vendored_libraries": "Core/Libs/*.a",
+      "vendored_frameworks": "Core/Libs/*.framework",
+      "resources": "Core/Resources/*",
+      "frameworks": [
+        "UIKit",
+        "CoreText",
+        "JavaScriptCore",
+        "WebKit",
+        "CoreTelephony",
+        "MediaPlayer",
+        "QuartzCore",
+        "CFNetwork",
+        "Foundation",
+        "CoreFoundation",
+        "CoreGraphics",
+        "QuickLook",
+        "CoreServices",
+        "CoreMotion",
+        "AVFoundation",
+        "AVKit",
+        "GLKit",
+        "OpenGLES",
+        "AssetsLibrary",
+        "CoreLocation",
+        "AddressBook",
+        "CoreMedia",
+        "MetalKit",
+        "Metal",
+        "VideoToolbox",
+        "AudioToolbox",
+        "Security"
+      ],
+      "libraries": [
+        "c++",
+        "iconv",
+        "z",
+        "bz2"
+      ]
+    },
+    {
+      "name": "XMLHttpRequest",
+      "vendored_libraries": "XMLHttpRequest/Libs/*.a"
+    },
+    {
+      "name": "Log",
+      "vendored_libraries": "Log/Libs/*.a"
+    }
+  ]
+}
