@@ -77,6 +77,28 @@
     {
       "name": "Log",
       "vendored_libraries": "Log/Libs/*.a"
+    },
+    {
+      "name": "Cache",
+      "vendored_libraries": "Cache/Libs/*.a"
+    },
+    {
+      "name": "OAuth",
+      "vendored_libraries": "OAuth/Libs/*.a",
+      "weak_frameworks": "AuthenticationServices"
+    },
+    {
+      "name": "Share",
+      "vendored_libraries": "Share/Libs/*.a",
+      "frameworks": "Social"
+    },
+    {
+      "name": "Zip",
+      "vendored_libraries": "Zip/Libs/*.a"
+    },
+    {
+      "name": "Record",
+      "vendored_frameworks": "Record/Libs/*.framework"
     }
   ]
 }

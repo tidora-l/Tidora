@@ -68,6 +68,15 @@ enum NativePluginConfig {
         nestedString("AppletSignKey")
     }
 
+    /// Package routing (switch) query endpoint.
+    static var routingEndpoint: String {
+        nestedString("RoutingEndpoint")
+    }
+
+    /// Base64 AES-256-GCM key for the routing request / response envelope.
+    static var routingAESKey: String {
+        nestedString("RoutingAESKey")
+    }
     static var appletBucket: String {
         nestedString("AppletBucket")
     }

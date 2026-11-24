@@ -19,9 +19,14 @@ PODS:
   - TensorFlowLiteC (2.17.0):
     - TensorFlowLiteC/Core (= 2.17.0)
   - TensorFlowLiteC/Core (2.17.0)
+  - unimp/Cache (5.24)
   - unimp/Core (5.24)
   - unimp/Log (5.24)
+  - unimp/OAuth (5.24)
+  - unimp/Record (5.24)
+  - unimp/Share (5.24)
   - unimp/XMLHttpRequest (5.24)
+  - unimp/Zip (5.24)
 
 DEPENDENCIES:
   - Adjust/AdjustWebBridge (~> 5.7.0)
@@ -33,9 +38,14 @@ DEPENDENCIES:
   - lottie-ios (~> 4.5)
   - MQTTClient (~> 0.15.3)
   - TensorFlowLiteC (~> 2.17.0)
+  - unimp/Cache (from `./Vendor/UniMPSDK`)
   - unimp/Core (from `./Vendor/UniMPSDK`)
   - unimp/Log (from `./Vendor/UniMPSDK`)
+  - unimp/OAuth (from `./Vendor/UniMPSDK`)
+  - unimp/Record (from `./Vendor/UniMPSDK`)
+  - unimp/Share (from `./Vendor/UniMPSDK`)
   - unimp/XMLHttpRequest (from `./Vendor/UniMPSDK`)
+  - unimp/Zip (from `./Vendor/UniMPSDK`)
 
 SPEC REPOS:
   trunk:
@@ -65,8 +75,8 @@ SPEC CHECKSUMS:
   lottie-ios: 6467ca7035120c5b0e0acee58bb679cf15875686
   MQTTClient: 0dfa04e789479c2e461786464969895c1fcb0875
   TensorFlowLiteC: eac6d689a8d391d1b202dc59e3d9165ba64aaf73
-  unimp: 4d2fcc91751366f5847dc6fa7da0ebc7bcdf56a7
+  unimp: e458db800ce4513b4bb6670fc8ee6f80ad6ca92b
 
-PODFILE CHECKSUM: c58e9072833dbf043fed5a2049beb4fb2cc1560b
+PODFILE CHECKSUM: bee9e6b077c8f6c4d3d378b6d6abb0b44c1d06a4
 
 COCOAPODS: 1.17.0

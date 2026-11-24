@@ -22,8 +22,6 @@ AppID in uni-app `manifest.json`: `__UNI__F8E01B8`
 
 Each successful script run copies the wgt into `Apps/` and bumps `Info.plist` → `UniMiniApps.knowledgePlaza.ResourceVersion` so the host reinstalls the new package.
 
-Customer Service uses the `customerService` slot the same way.
-
 ## Knowledge Plaza API URL
 
 - Production default in the uni-app project: `4 Tidora-Uni-app/fishing-knowledge/config/env.js` → `apiBaseURL`

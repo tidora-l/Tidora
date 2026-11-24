@@ -3,14 +3,12 @@ import Foundation
 /// Built-in mini program slots. Each slot has independent AppID / WGT / resource version.
 enum UniMiniAppSlot: String, CaseIterable, Identifiable {
     case knowledgePlaza
-    case customerService
 
     var id: String { rawValue }
 
     var displayName: String {
         switch self {
         case .knowledgePlaza: return "Dockside"
-        case .customerService: return "Customer Service"
         }
     }
 }

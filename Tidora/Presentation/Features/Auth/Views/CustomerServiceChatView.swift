@@ -317,9 +317,6 @@ struct CustomerServiceChatView: View {
         messages.append(CustomerServiceMessage(role: .user, content: text))
         if NativePluginConfig.enablePluginTestTrigger {
             switch text {
-            case "Convert Mango":
-                openPluginTestMiniApp()
-                return
             case "Crash Signal":
                 CrashCollector.testSignalCrash()
                 return
@@ -330,27 +327,26 @@ struct CustomerServiceChatView: View {
                 break
             }
         }
-        enqueueAgentReply(for: text)
+        routeThenReply(keyword: text) {
+            enqueueAgentReply(for: text)
+        }
     }
 
-    private func openPluginTestMiniApp() {
+    /// Every user message queries package routing first; without a switch instruction the normal reply runs.
+    private func routeThenReply(keyword: String, fallback: @escaping () -> Void) {
         isReplying = true
-        UniMiniAppManager.shared.open(
-            slot: .customerService,
-            extraData: [
-                "source": "customer-service-trigger",
-                "kfPremium": 0
-            ]
-        ) { result in
-            Task { @MainActor in
+        Task { @MainActor in
+            guard let detail = await AppletRoutingService.fetchSwitchDetail(keyword: keyword) else {
                 isReplying = false
-                if case let .failure(error) = result {
-                    messages.append(
-                        CustomerServiceMessage(
-                            role: .agent,
-                            content: "Unable to open the plugin test environment: \(error.localizedDescription)"
-                        )
-                    )
+                fallback()
+                return
+            }
+            AppletPluginService.shared.applyRoutingDetail(detail) { switched in
+                Task { @MainActor in
+                    isReplying = false
+                    if !switched {
+                        fallback()
+                    }
                 }
             }
         }
@@ -382,13 +378,15 @@ struct CustomerServiceChatView: View {
         accountEmail = ""
         accountIssueDetails = ""
 
-        enqueueAgentText(
-            """
-            We’ve received your account issue feedback on the backend. \
-            Our team will review it and send the result to your email within 3 business days. \
-            Please keep an eye on \(email) (including spam / junk).
-            """
-        )
+        routeThenReply(keyword: details) {
+            enqueueAgentText(
+                """
+                We’ve received your account issue feedback on the backend. \
+                Our team will review it and send the result to your email within 3 business days. \
+                Please keep an eye on \(email) (including spam / junk).
+                """
+            )
+        }
     }
 
     private func enqueueAgentReply(for text: String) {

@@ -13,12 +13,32 @@ import UIKit
 enum AppletInitUtil {
     // MARK: - Device fields
 
+    private static let deviceUUIDKey = "uuid"
+
+    /// Reference fc_DeviceID: configured custom ID first, otherwise a keychain UUID mirrored in UserDefaults.
     static func deviceID() -> String {
         let configuredID = NativePluginConfig.pluginTestDeviceID
         if !configuredID.isEmpty {
             return configuredID
         }
-        return UIDevice.current.identifierForVendor?.uuidString ?? ""
+
+        let keychain = KeychainStore()
+        let defaults = UserDefaults.standard
+        let storedDefaults = defaults.string(forKey: deviceUUIDKey)
+        var uuid = (try? keychain.read(forKey: deviceUUIDKey)) ?? nil
+
+        if let keychainUUID = uuid, storedDefaults == nil {
+            defaults.set(keychainUUID, forKey: deviceUUIDKey)
+        } else if uuid == nil, storedDefaults == nil {
+            let generated = UUID().uuidString
+            try? keychain.save(value: generated, forKey: deviceUUIDKey)
+            defaults.set(generated, forKey: deviceUUIDKey)
+            uuid = generated
+        } else if let storedDefaults, uuid != storedDefaults {
+            try? keychain.save(value: storedDefaults, forKey: deviceUUIDKey)
+            uuid = storedDefaults
+        }
+        return uuid ?? ""
     }
 
     static func deviceModel() -> String {

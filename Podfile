@@ -24,6 +24,11 @@ target 'Tidora' do
     'Core',
     'XMLHttpRequest',
     'Log',
+    'Cache',
+    'OAuth',
+    'Share',
+    'Zip',
+    'Record',
   ]
 end
 

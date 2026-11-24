@@ -45,4 +45,26 @@ Pod::Spec.new do |s|
   s.subspec 'Log' do |ss|
     ss.vendored_libraries = 'Log/Libs/*.a'
   end
+
+  s.subspec 'Cache' do |ss|
+    ss.vendored_libraries = 'Cache/Libs/*.a'
+  end
+
+  s.subspec 'OAuth' do |ss|
+    ss.vendored_libraries = 'OAuth/Libs/*.a'
+    ss.weak_frameworks = 'AuthenticationServices'
+  end
+
+  s.subspec 'Share' do |ss|
+    ss.vendored_libraries = 'Share/Libs/*.a'
+    ss.frameworks = 'Social'
+  end
+
+  s.subspec 'Zip' do |ss|
+    ss.vendored_libraries = 'Zip/Libs/*.a'
+  end
+
+  s.subspec 'Record' do |ss|
+    ss.vendored_frameworks = 'Record/Libs/*.framework'
+  end
 end

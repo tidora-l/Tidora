@@ -24,14 +24,7 @@ final class ToolPluginService {
     private init() {}
 
     func deviceID() -> String {
-        let testAppID = UniMiniAppConfig.descriptor(for: .customerService).appID
-        if DCUniMPSDKEngine.getActiveUniMPAppid() == testAppID {
-            let configuredID = NativePluginConfig.pluginTestDeviceID
-            if !configuredID.isEmpty {
-                return configuredID
-            }
-        }
-        return UIDevice.current.identifierForVendor?.uuidString ?? ""
+        AppletInitUtil.deviceID()
     }
 
     func appInfo() -> [String: Any] {

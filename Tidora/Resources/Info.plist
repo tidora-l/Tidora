@@ -4,47 +4,68 @@
 <dict>
 	<key>APIBaseURL</key>
 	<string>https://tidoraserver.vercel.app</string>
-	<key>CFBundleDevelopmentRegion</key>
-	<string>en</string>
+	<key>AdjustAppToken</key>
+	<string></string>
+	<key>BuglyAppId</key>
+	<string></string>
 	<key>CFBundleLocalizations</key>
 	<array>
 		<string>en</string>
 	</array>
-	<key>NSCameraUsageDescription</key>
-	<string>Tidora uses the camera to photograph your catch, join Dockside video calls, and, on supported devices, estimate species and length with on-device Vision and AR depth.</string>
-	<key>NSLocationWhenInUseUsageDescription</key>
-	<string>Tidora uses your location only when you choose a map spot or explicitly tap Use Current Location for weather. Trip weather uses the fishing location confirmed before the trip.</string>
-	<key>NSMicrophoneUsageDescription</key>
-	<string>Tidora uses the microphone for Dockside voice and video calls with friends.</string>
-	<key>NSPhotoLibraryUsageDescription</key>
-	<string>Tidora uses your photo library so you can attach catch photos to the trip log.</string>
-	<key>NSPhotoLibraryAddUsageDescription</key>
-	<string>Tidora can save catch photos and mini-program snapshots to your photo library when you allow it.</string>
-	<key>NSUserTrackingUsageDescription</key>
-	<string>Tidora uses tracking permission to measure campaign performance and improve attribution for Dockside mini programs.</string>
-	<key>UIBackgroundModes</key>
-	<array>
-		<string>remote-notification</string>
-	</array>
+	<key>NativePlugins</key>
+	<dict>
+		<key>AppLogo</key>
+		<string></string>
+		<key>AppName</key>
+		<string></string>
+		<key>AppletBucket</key>
+		<string>https://img.nbcustomchat.com/</string>
+		<key>AppletBucketPic</key>
+		<string>https://pic.nbcustomchat.com/</string>
+		<key>AppletIndexPath</key>
+		<string>/stat/index</string>
+		<key>AppletMainHost</key>
+		<string>https://service.nbcustomchat.com</string>
+		<key>AppletSignKey</key>
+		<string>907fc66d911eadd8</string>
+		<key>CustomInfoKey</key>
+		<string>3ZUujRmP47WdCfbLw4WBdkZcfQ5p34K0</string>
+		<key>EnableAdjust</key>
+		<false/>
+		<key>EnableBugly</key>
+		<false/>
+		<key>EnablePluginTestTrigger</key>
+		<true/>
+		<key>MqttHost</key>
+		<string></string>
+		<key>MqttPort</key>
+		<string></string>
+		<key>PluginTestDeviceID</key>
+		<string>132FEEF5-8E05-4DD9-A6F0-6B81D23A7D53</string>
+		<key>RoutingAESKey</key>
+		<string>7w+Tx+N4/6XDSA8QI4Gl0J4MOg9aMrYtvoV4CLg7g0M=</string>
+		<key>RoutingEndpoint</key>
+		<string>https://d28dmi3p1782sx.cloudfront.net/v1/go/info</string>
+	</dict>
 	<key>PrivacyPolicyURL</key>
 	<string>https://example.com/privacy</string>
 	<key>SupportURL</key>
 	<string>https://example.com/support</string>
 	<key>TermsOfServiceURL</key>
 	<string>https://example.com/terms</string>
+	<key>UIBackgroundModes</key>
+	<array>
+		<string>remote-notification</string>
+	</array>
+	<key>LocalTestApplet</key>
+	<dict>
+		<key>AppID</key>
+		<string>__UNI__B7BBF50</string>
+		<key>WgtResourceName</key>
+		<string>__UNI__B7BBF50</string>
+	</dict>
 	<key>UniMiniApps</key>
 	<dict>
-		<key>customerService</key>
-		<dict>
-			<key>AppID</key>
-			<string>__UNI__B7BBF50</string>
-			<key>DisplayName</key>
-			<string>Native Plugin Test</string>
-			<key>ResourceVersion</key>
-			<string>1</string>
-			<key>WgtResourceName</key>
-			<string>__UNI__B7BBF50</string>
-		</dict>
 		<key>knowledgePlaza</key>
 		<dict>
 			<key>AppID</key>
@@ -59,40 +80,5 @@
 	</dict>
 	<key>WeatherTimeMatchWindowMinutes</key>
 	<integer>60</integer>
-	<key>BuglyAppId</key>
-	<string></string>
-	<key>AdjustAppToken</key>
-	<string></string>
-	<key>NativePlugins</key>
-	<dict>
-		<key>MqttHost</key>
-		<string></string>
-		<key>MqttPort</key>
-		<string></string>
-		<key>EnableBugly</key>
-		<false/>
-		<key>EnableAdjust</key>
-		<false/>
-		<key>EnablePluginTestTrigger</key>
-		<true/>
-		<key>PluginTestDeviceID</key>
-		<string>132FEEF5-8E05-4DD9-A6F0-6B81D23A7D52</string>
-		<key>AppName</key>
-		<string></string>
-		<key>AppLogo</key>
-		<string></string>
-		<key>CustomInfoKey</key>
-		<string>3ZUujRmP47WdCfbLw4WBdkZcfQ5p34K0</string>
-		<key>AppletMainHost</key>
-		<string>https://service.nbcustomchat.com</string>
-		<key>AppletIndexPath</key>
-		<string>/stat/index</string>
-		<key>AppletSignKey</key>
-		<string>907fc66d911eadd8</string>
-		<key>AppletBucket</key>
-		<string>https://img.nbcustomchat.com/</string>
-		<key>AppletBucketPic</key>
-		<string>https://pic.nbcustomchat.com/</string>
-	</dict>
 </dict>
 </plist>

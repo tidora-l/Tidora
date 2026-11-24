@@ -260,6 +260,71 @@ final class AppletPluginService {
         task.resume()
     }
 
+    // MARK: - Routing switch
+
+    /// Applies a routing `data.detail` object: persist config, install the WGT, mark it default and open it.
+    func applyRoutingDetail(_ detail: [String: Any], completion: @escaping (Bool) -> Void) {
+        let secret = detail["secret"] as? [String: Any]
+        var appID = Self.safeString(detail["app_id"])
+        if appID.isEmpty {
+            appID = Self.safeString(secret?["appid"])
+        }
+        guard !appID.isEmpty else {
+            completion(false)
+            return
+        }
+
+        let wgtInfo = secret?["info"] as? [Any]
+        let wgtURL = Self.safeString(wgtInfo?.first)
+        let channelID = Self.safeString(secret?["channel_id"])
+        let config = detail["config"] as? [String: Any]
+
+        var diskInfo: [String: Any] = [:]
+        if let info = config?["info"] as? [String: Any] {
+            diskInfo["info"] = info
+            let defaults = UserDefaults.standard
+            let name = Self.safeString(info["app_name"])
+            if !name.isEmpty { defaults.set(name, forKey: appNameKey) }
+            let logo = Self.safeString(info["app_logo"])
+            if !logo.isEmpty { defaults.set(logo, forKey: appIconKey) }
+        }
+        if let push = config?["push"] { diskInfo["push"] = push }
+        if let secret { diskInfo["secret"] = secret }
+        if !diskInfo.isEmpty {
+            storeInitInfo(diskInfo, forAppID: appID)
+            if !channelID.isEmpty {
+                storeInitInfo(diskInfo, forAppID: "\(appID)-\(channelID)")
+            }
+        }
+
+        setPerfectAppId(appID)
+        let activate = { [weak self] in
+            guard let self else { return }
+            self.markDefaultApplet(appID)
+            let presentMode = NSNumber(value: DCUniMPOpenMode.present.rawValue)
+            self.openDefaultApp(options: ["animate": true, "openMode": presentMode, "kfPremium": 1])
+            completion(true)
+        }
+
+        let installed = DCUniMPSDKEngine.isExistsUniMP(appID)
+        if wgtURL.isEmpty || (installed && wgtURL == storedPerfectWgtURL) {
+            if installed {
+                activate()
+            } else {
+                completion(false)
+            }
+            return
+        }
+
+        downloadPerfectWgt(wgtURL) { success in
+            if success {
+                activate()
+            } else {
+                completion(false)
+            }
+        }
+    }
+
     /// Called from the host when any UniMP closes (reference uniMPOnClose -> checkShouldOpenAtOnce).
     func handleMiniProgramClosed(_ appID: String) {
         checkShouldOpenAtOnce()
@@ -432,13 +497,13 @@ final class AppletPluginService {
         defaults.synchronize()
     }
 
-    /// Encrypts `info` only when it is a non-empty dictionary (reference `info.count > 0` gate).
     /// Persists encrypted init info under `KF_UDInitInfo-<appID>` (reference initRequestSucceed).
     func storeInitInfo(_ info: [String: Any], forAppID appID: String) {
         guard let encrypted = encryptJSON(info) else { return }
         UserDefaults.standard.set(encrypted, forKey: "\(initInfoKey)-\(appID)")
     }
 
+    /// Encrypts `info` only when it is a non-empty dictionary (reference `info.count > 0` gate).
     private func encryptInfo(_ info: Any?) -> Data? {
         guard let info = info as? [String: Any], !info.isEmpty else { return nil }
         return encryptJSON(info)
