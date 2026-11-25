@@ -106,6 +106,18 @@ final class SpotsViewModel {
         requestLocationIfNeeded()
     }
 
+    /// Pull-to-refresh: sync cloud trips first, then rebuild markers from local store.
+    func refreshFromPull() async {
+        if let cloudSync {
+            do {
+                try await cloudSync.syncNow()
+            } catch {
+                if !NetworkError.isCancellation(error) { errorMessage = error.localizedDescription }
+            }
+        }
+        refresh(force: true)
+    }
+
     func refresh(force: Bool = true) {
         let gate = DataFreshnessGate.shared
         guard gate.begin(

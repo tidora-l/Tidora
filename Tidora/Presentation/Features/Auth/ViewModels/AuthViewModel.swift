@@ -21,6 +21,7 @@ final class AuthViewModel {
     private let authRemote: AuthRemote
     private let sessionTokenStore: SessionTokenStore
     private let authProfileStore: AuthProfileStore
+    private let preferences: PreferencesStore
     private let cloudSync: CloudSyncCoordinator
     private let onAuthenticated: () -> Void
 
@@ -28,6 +29,7 @@ final class AuthViewModel {
         authRemote: AuthRemote,
         sessionTokenStore: SessionTokenStore,
         authProfileStore: AuthProfileStore,
+        preferences: PreferencesStore,
         cloudSync: CloudSyncCoordinator,
         onAuthenticated: @escaping () -> Void,
         termsURL: URL = AppEnvironment.termsOfServiceURL,
@@ -36,6 +38,7 @@ final class AuthViewModel {
         self.authRemote = authRemote
         self.sessionTokenStore = sessionTokenStore
         self.authProfileStore = authProfileStore
+        self.preferences = preferences
         self.cloudSync = cloudSync
         self.onAuthenticated = onAuthenticated
         self.termsURL = termsURL
@@ -96,13 +99,27 @@ final class AuthViewModel {
                 }
 
                 try sessionTokenStore.updateToken(session.accessToken)
+                let remoteSignature = (session.user.signature ?? "")
+                    .trimmingCharacters(in: .whitespacesAndNewlines)
                 try authProfileStore.save(
                     AuthUserProfile(
                         id: session.user.id,
                         email: session.user.email,
                         displayName: session.user.displayName,
-                        signature: session.user.signature
+                        signature: remoteSignature.isEmpty ? nil : remoteSignature
                     )
+                )
+                // Keep local profile chrome aligned with the account so seeded
+                // nickname / signature changes show up after login.
+                let trimmedName = session.user.displayName
+                    .trimmingCharacters(in: .whitespacesAndNewlines)
+                preferences.setString(
+                    trimmedName.isEmpty ? nil : trimmedName,
+                    forKey: AppPreferenceKey.localAnglerDisplayName
+                )
+                preferences.setString(
+                    remoteSignature.isEmpty ? nil : String(remoteSignature.prefix(23)),
+                    forKey: AppPreferenceKey.localAnglerSignature
                 )
 
                 isSyncing = true

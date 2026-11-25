@@ -18,11 +18,15 @@ struct SpotListView: View {
 
             Group {
                 if viewModel.completedTrips.isEmpty {
-                    ContentUnavailableView(
-                        "No trip logs yet",
-                        systemImage: "map",
-                        description: Text("Finish a trip in Workbench and it will appear here and on the map.")
-                    )
+                    ScrollView {
+                        ContentUnavailableView(
+                            "No trip logs yet",
+                            systemImage: "map",
+                            description: Text("Finish a trip in Workbench and it will appear here and on the map.")
+                        )
+                        .padding(.top, 80)
+                    }
+                    .refreshable { await viewModel.refreshFromPull() }
                 } else {
                     ScrollView {
                         LazyVGrid(columns: columns, spacing: 12) {
@@ -38,6 +42,7 @@ struct SpotListView: View {
                         .padding(.horizontal, 16)
                         .padding(.bottom, 24)
                     }
+                    .refreshable { await viewModel.refreshFromPull() }
                 }
             }
         }

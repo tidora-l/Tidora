@@ -94,6 +94,7 @@ final class AnglerViewModel {
         // Local chrome is cheap; remote extras are gated by TTL so tab switches stay snappy.
         refresh()
         Task {
+            await refreshRemoteProfileFieldsIfNeeded(force: false)
             await loadBlockedUsers(force: false)
             await hydrateCoverFromServerIfNeeded(force: false)
         }
@@ -140,13 +141,16 @@ final class AnglerViewModel {
             let local = preferences.string(forKey: localNameKey)?.trimmingCharacters(in: .whitespacesAndNewlines)
             displayName = (local?.isEmpty == false) ? local! : "Guest angler"
         }
+        // Signed-in accounts treat the auth profile (login /me) as source of truth so
+        // seed/server signature updates are not stuck behind LocalAnglerSignature.
         let localSignature = Self.normalizedSignature(
             preferences.string(forKey: localSignatureKey)
         )
-        if !localSignature.isEmpty {
+        if isSignedIn, let profile = authProfileStore.profile {
+            let profileSignature = Self.normalizedSignature(profile.signature)
+            signature = profileSignature.isEmpty ? localSignature : profileSignature
+        } else if !localSignature.isEmpty {
             signature = localSignature
-        } else if let profile = authProfileStore.profile {
-            signature = Self.normalizedSignature(profile.signature)
         } else {
             signature = ""
         }
@@ -179,6 +183,18 @@ final class AnglerViewModel {
             preferences.setString(nil, forKey: localSignatureKey)
         } else {
             preferences.setString(nextSignature, forKey: localSignatureKey)
+        }
+
+        if let profile = authProfileStore.profile {
+            let nextName = trimmed.isEmpty ? profile.displayName : trimmed
+            try? authProfileStore.save(
+                AuthUserProfile(
+                    id: profile.id,
+                    email: profile.email,
+                    displayName: nextName,
+                    signature: nextSignature.isEmpty ? nil : nextSignature
+                )
+            )
         }
 
         if let avatarJPEGData {
@@ -501,12 +517,34 @@ final class AnglerViewModel {
         }
     }
 
+    /// Pulls nickname / signature from the server when the local profile cache is stale.
+    private func refreshRemoteProfileFieldsIfNeeded(force: Bool) async {
+        guard isSignedIn else { return }
+        let gate = DataFreshnessGate.shared
+        guard gate.begin(
+            .anglerProfile,
+            ttl: DataFreshnessGate.TTL.anglerProfile,
+            force: force
+        ) else {
+            return
+        }
+        do {
+            let user = try await authRemote.me()
+            applyRemoteProfileFields(user)
+            gate.end(.anglerProfile, success: true)
+        } catch {
+            gate.end(.anglerProfile, success: false)
+            AppLogger.error("Profile fields refresh failed: \(error.localizedDescription)")
+        }
+    }
+
     /// Pulls the saved cover and avatar URLs into the local cache.
     private func refreshRemoteProfileAssets() async {
         guard isSignedIn else { return }
         do {
             let user = try await authRemote.me()
             applyRemoteProfileFields(user)
+            DataFreshnessGate.shared.markSuccess(.anglerProfile)
             if let urlString = user.coverPublicURL?.trimmingCharacters(in: .whitespacesAndNewlines),
                !urlString.isEmpty,
                let url = URL(string: urlString) {

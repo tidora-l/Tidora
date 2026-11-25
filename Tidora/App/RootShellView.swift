@@ -125,8 +125,11 @@ struct RootShellView: View {
             applyWorkbenchPinIfNeeded()
         }
         .onChange(of: selectedTab) { _, newTab in
-            guard composition.isPinnedToChallengeWorkbench, newTab != 0 else { return }
-            selectedTab = 0
+            if composition.isPinnedToChallengeWorkbench, newTab != 0 {
+                selectedTab = 0
+                return
+            }
+            composition.revalidateOnTabEntry()
         }
         .onReceive(Timer.publish(every: 1, on: .main, in: .common).autoconnect()) { _ in
             guard composition.isAuthenticated else { return }

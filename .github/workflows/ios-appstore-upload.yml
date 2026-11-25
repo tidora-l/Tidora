@@ -1,0 +1,301 @@
+name: Build and Distribute Native iOS
+
+on:
+  workflow_dispatch:
+
+jobs:
+  build:
+    name: build
+    # runs-on: macos-latest
+    runs-on: macos-15
+    steps:
+      
+      # LFS
+
+      - name: Checkout
+        uses: actions/checkout@v4
+        env:
+          GIT_LFS_SKIP_SMUDGE: "1"
+        with:
+          lfs: false
+
+      - name: Restore Git LFS Cache
+        id: lfs-cache
+        uses: actions/cache/restore@v4
+        with:
+          path: .git/lfs/objects
+          key: ${{ runner.os }}-tidora-lfs-v1-${{ hashFiles('Vendor/UniMPSDK/Core/Libs/IJKMediaFrameworkWithSSL.framework/IJKMediaFrameworkWithSSL') }}
+
+      - name: Restore UniMP SDK
+        run: |
+          set -e
+          git lfs install --local
+          git lfs pull
+          git lfs fsck
+
+      - name: Save Git LFS Cache
+        if: steps.lfs-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: .git/lfs/objects
+          key: ${{ steps.lfs-cache.outputs.cache-primary-key }}
+
+
+      - name: Set up Xcode
+        run: |
+          set -e
+
+          echo "===== Available Xcode versions ====="
+          ls -la /Applications | grep Xcode || true
+
+          if [ -d "/Applications/Xcode_26.1.1.app" ]; then
+            sudo xcode-select -s /Applications/Xcode_26.1.1.app
+          elif [ -d "/Applications/Xcode_26.1.app" ]; then
+            sudo xcode-select -s /Applications/Xcode_26.1.app
+          else
+            sudo xcode-select -s /Applications/Xcode.app
+          fi
+
+          echo "===== Selected Xcode ====="
+          xcodebuild -version
+          xcode-select -p
+
+      - name: Import Certificate
+        run: |
+          set -e
+
+          echo "${{ secrets.CERTIFICATE_BASE64 }}" | base64 --decode > certificate.p12
+
+          security create-keychain -p "${{ secrets.KEYCHAIN_PASSWORD }}" build.keychain
+          security default-keychain -s build.keychain
+          security unlock-keychain -p "${{ secrets.KEYCHAIN_PASSWORD }}" build.keychain
+          security set-keychain-settings -lut 21600 build.keychain
+
+          security import certificate.p12 \
+            -k build.keychain \
+            -P "${{ secrets.CERTIFICATE_PASSWORD }}" \
+            -T /usr/bin/codesign \
+            -T /usr/bin/security \
+            -A
+
+          security set-key-partition-list \
+            -S apple-tool:,apple:,codesign: \
+            -s \
+            -k "${{ secrets.KEYCHAIN_PASSWORD }}" \
+            build.keychain
+
+          echo "===== Installed code signing identities ====="
+          security find-identity -v -p codesigning build.keychain
+
+      - name: Install and Inspect Provisioning Profile
+        run: |
+          set -e
+
+          mkdir -p "$HOME/Library/MobileDevice/Provisioning Profiles"
+
+          echo "${{ secrets.PROVISIONING_PROFILE_BASE64 }}" | base64 --decode > profile.mobileprovision
+          security cms -D -i profile.mobileprovision > /tmp/profile.plist
+
+          PROFILE_UUID=$(/usr/libexec/PlistBuddy -c "Print UUID" /tmp/profile.plist)
+          PROFILE_NAME=$(/usr/libexec/PlistBuddy -c "Print Name" /tmp/profile.plist)
+          PROFILE_TEAM_ID=$(/usr/libexec/PlistBuddy -c "Print TeamIdentifier:0" /tmp/profile.plist)
+          APP_IDENTIFIER=$(/usr/libexec/PlistBuddy -c "Print Entitlements:application-identifier" /tmp/profile.plist)
+          APP_BUNDLE_ID="${APP_IDENTIFIER#*.}"
+
+          cp profile.mobileprovision "$HOME/Library/MobileDevice/Provisioning Profiles/${PROFILE_UUID}.mobileprovision"
+          chmod 644 "$HOME/Library/MobileDevice/Provisioning Profiles/${PROFILE_UUID}.mobileprovision"
+
+          echo "PROFILE_UUID=${PROFILE_UUID}" >> "$GITHUB_ENV"
+          echo "PROFILE_NAME=${PROFILE_NAME}" >> "$GITHUB_ENV"
+          echo "PROFILE_TEAM_ID=${PROFILE_TEAM_ID}" >> "$GITHUB_ENV"
+          echo "APP_BUNDLE_ID=${APP_BUNDLE_ID}" >> "$GITHUB_ENV"
+
+          echo "===== Installed provisioning profile ====="
+          echo "Profile UUID: ${PROFILE_UUID}"
+          echo "Profile Name: ${PROFILE_NAME}"
+          echo "Profile Team ID: ${PROFILE_TEAM_ID}"
+          echo "App Identifier: ${APP_IDENTIFIER}"
+          echo "Bundle ID: ${APP_BUNDLE_ID}"
+
+          echo ""
+          echo "===== Push entitlement check ====="
+          /usr/libexec/PlistBuddy -c "Print Entitlements:aps-environment" /tmp/profile.plist || {
+            echo "ERROR: This provisioning profile does not contain aps-environment."
+            echo "ERROR: Please enable Push Notifications for this App ID and regenerate the distribution profile."
+            exit 1
+          }
+
+          echo ""
+          echo "===== Full profile entitlements ====="
+          /usr/libexec/PlistBuddy -c "Print Entitlements" /tmp/profile.plist
+
+          echo ""
+          echo "===== Installed provisioning profiles directory ====="
+          ls -la "$HOME/Library/MobileDevice/Provisioning Profiles"
+
+      - name: Install xcodeproj Ruby gem
+        run: |
+          set -e
+          gem install xcodeproj --no-document
+
+      - name: Configure Signing Only For App Target
+        env:
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+        run: |
+          set -e
+
+          ruby <<'RUBY'
+          require 'xcodeproj'
+
+          app_project_path = 'Tidora.xcodeproj'
+          app_target_name = 'Tidora'
+
+          profile_name = ENV.fetch('PROFILE_NAME')
+          bundle_id = ENV.fetch('APP_BUNDLE_ID')
+          team_id = ENV.fetch('APPLE_TEAM_ID')
+
+          puts "===== Configure app target signing ====="
+          puts "Project: #{app_project_path}"
+          puts "Target: #{app_target_name}"
+          puts "Bundle ID: #{bundle_id}"
+          puts "Profile: #{profile_name}"
+          puts "Team ID: #{team_id}"
+
+          project = Xcodeproj::Project.open(app_project_path)
+          target = project.targets.find { |t| t.name == app_target_name }
+
+          if target.nil?
+            puts "ERROR: Target #{app_target_name} not found in #{app_project_path}"
+            puts "Available targets:"
+            project.targets.each { |t| puts "- #{t.name}" }
+            exit 1
+          end
+
+          target.build_configurations.each do |config|
+            next unless config.name == 'Release'
+
+            settings = config.build_settings
+            settings['CODE_SIGN_STYLE'] = 'Manual'
+            settings['DEVELOPMENT_TEAM'] = team_id
+            settings['CODE_SIGN_IDENTITY'] = 'Apple Distribution'
+            settings['CODE_SIGN_IDENTITY[sdk=iphoneos*]'] = 'Apple Distribution'
+            settings['PROVISIONING_PROFILE_SPECIFIER'] = profile_name
+            settings['PROVISIONING_PROFILE_SPECIFIER[sdk=iphoneos*]'] = profile_name
+            settings['PRODUCT_BUNDLE_IDENTIFIER'] = bundle_id
+
+            puts "Updated #{app_target_name} #{config.name} signing settings"
+          end
+
+          project.save
+
+          pods_project_path = 'Pods/Pods.xcodeproj'
+
+          if File.exist?(pods_project_path)
+            puts ""
+            puts "===== Configure Pods signing ====="
+
+            pods_project = Xcodeproj::Project.open(pods_project_path)
+
+            pods_project.targets.each do |pod_target|
+              pod_target.build_configurations.each do |config|
+                settings = config.build_settings
+
+                settings['CODE_SIGNING_ALLOWED'] = 'NO'
+                settings['CODE_SIGNING_REQUIRED'] = 'NO'
+                settings['CODE_SIGN_STYLE'] = 'Automatic'
+
+                settings.delete('PROVISIONING_PROFILE')
+                settings.delete('PROVISIONING_PROFILE_SPECIFIER')
+                settings.delete('PROVISIONING_PROFILE_SPECIFIER[sdk=iphoneos*]')
+                settings.delete('DEVELOPMENT_TEAM')
+              end
+
+              puts "Disabled provisioning profile for Pod target: #{pod_target.name}"
+            end
+
+            pods_project.save
+          else
+            puts "Pods project not found, skipping Pods signing configuration."
+          end
+          RUBY
+
+      - name: Verify Xcode Signing Settings Before Archive
+        run: |
+          set -e
+
+          echo "===== Expected signing values ====="
+          echo "Expected Bundle ID: ${APP_BUNDLE_ID}"
+          echo "Expected Profile Name: ${PROFILE_NAME}"
+          echo "Expected Team ID from profile: ${PROFILE_TEAM_ID}"
+          echo "Expected Team ID from secret: ${{ secrets.APPLE_TEAM_ID }}"
+
+          echo ""
+          echo "===== App target Release signing settings ====="
+          xcodebuild -showBuildSettings \
+            -workspace Tidora.xcworkspace \
+            -scheme Tidora \
+            -configuration Release \
+            | grep -E "PRODUCT_BUNDLE_IDENTIFIER|CODE_SIGN_STYLE|DEVELOPMENT_TEAM|CODE_SIGN_IDENTITY|PROVISIONING_PROFILE|PROVISIONING_PROFILE_SPECIFIER|CODE_SIGN_ENTITLEMENTS" || true
+
+      - name: Build and Archive
+        run: |
+          set -e
+          set -o pipefail
+
+          echo "===== Archive ====="
+          echo "IMPORTANT: Do not pass PROVISIONING_PROFILE_SPECIFIER here globally."
+          echo "The app target signing has already been configured in Tidora.xcodeproj."
+
+          xcodebuild archive \
+            -workspace Tidora.xcworkspace \
+            -scheme Tidora \
+            -configuration Release \
+            -archivePath ./build/Tidora.xcarchive \
+            -destination 'generic/platform=iOS' \
+            2>&1 | tee xcodebuild.log
+
+      - name: Show build errors
+        if: failure()
+        run: |
+          echo "===== ERROR LINES ====="
+          grep -n "error:" xcodebuild.log || true
+
+          echo ""
+          echo "===== SIGNING RELATED LINES ====="
+          grep -n -E "Signing|provision|Provisioning|entitlement|Entitlements|CODE_SIGN|DEVELOPMENT_TEAM|PRODUCT_BUNDLE_IDENTIFIER|aps-environment|requires a provisioning profile|does not support provisioning profiles|In-App Purchase|Push Notifications" xcodebuild.log || true
+
+          echo ""
+          echo "===== LAST 200 LINES ====="
+          tail -n 200 xcodebuild.log || true
+
+      - name: Export IPA
+        run: |
+          set -e
+          set -o pipefail
+
+          xcodebuild -exportArchive \
+            -archivePath ./build/Tidora.xcarchive \
+            -exportPath ./build/ios/ipa \
+            -exportOptionsPlist ExportOptions.plist \
+            2>&1 | tee export.log
+
+      - name: Show export errors
+        if: failure()
+        run: |
+          echo "===== EXPORT ERROR LINES ====="
+          grep -n "error:" export.log || true
+
+          echo ""
+          echo "===== EXPORT SIGNING RELATED LINES ====="
+          grep -n -E "Signing|provision|Provisioning|entitlement|Entitlements|CODE_SIGN|DEVELOPMENT_TEAM|PRODUCT_BUNDLE_IDENTIFIER|requires a provisioning profile|does not support provisioning profiles|In-App Purchase|Push Notifications" export.log || true
+
+          echo ""
+          echo "===== LAST 200 LINES ====="
+          tail -n 200 export.log || true
+
+      - name: Archive IPA
+        uses: actions/upload-artifact@v4
+        with:
+          name: release-ipa
+          path: build/ios/ipa
+          if-no-files-found: error

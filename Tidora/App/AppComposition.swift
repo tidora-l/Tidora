@@ -128,7 +128,10 @@ final class AppComposition {
             self?.refreshAuthenticatedTabs()
         }
         self.workbenchViewModel.onTripCompleted = { [weak self] in
-            Task { await self?.requestAutoSync(reason: "trip-complete") }
+            Task { await self?.requestAutoSync(reason: "trip-complete", force: true) }
+        }
+        cloudSync.onDidSync = { [weak self] in
+            self?.reloadLocalTabsAfterSync()
         }
 
         apiClient.onUnauthorized = { [weak self] in
@@ -173,6 +176,7 @@ final class AppComposition {
         try? sessionTokenStore.updateToken(nil)
         try? authProfileStore.save(nil)
         DataFreshnessGate.shared.invalidateAll()
+        cloudSync.reset()
         isAuthenticated = false
         isResolvingLaunchDestination = false
         hasCompletedLaunchRouting = false
@@ -184,6 +188,7 @@ final class AppComposition {
             authRemote: authRemote,
             sessionTokenStore: sessionTokenStore,
             authProfileStore: authProfileStore,
+            preferences: preferences,
             cloudSync: cloudSync,
             onAuthenticated: { [weak self] in
                 guard let self else { return }
@@ -215,6 +220,10 @@ final class AppComposition {
             }
             isResolvingLaunchDestination = false
             launchBootstrapTask = nil
+            // Home renders from the local cache first; the cloud copy catches up behind it.
+            if hasCompletedLaunchRouting {
+                Task { await self.requestAutoSync(reason: "launch") }
+            }
             return
         }
 
@@ -413,29 +422,47 @@ final class AppComposition {
         }
     }
 
-    func requestAutoSync(reason: String) async {
+    /// Tab entry: screens already show cached data; refresh the cloud copy only when stale.
+    func revalidateOnTabEntry() {
+        guard isAuthenticated, hasCompletedLaunchRouting else { return }
+        Task { await requestAutoSync(reason: "tab") }
+    }
+
+    func requestAutoSync(reason: String, force: Bool = false) async {
         guard isAuthenticated else { return }
         do {
-            let didSync = try await cloudSync.syncNowIfNeeded(minInterval: 60)
+            let didSync: Bool
+            if force {
+                try await cloudSync.syncNow()
+                didSync = true
+            } else {
+                didSync = try await cloudSync.syncNowIfNeeded(
+                    minInterval: DataFreshnessGate.TTL.cloudBundle,
+                    failureBackoff: DataFreshnessGate.TTL.cloudBundleFailureBackoff
+                )
+            }
             if didSync {
                 AppLogger.debug("Auto sync completed (\(reason))")
-                refreshAuthenticatedTabsAfterSync()
             }
         } catch {
+            guard !NetworkError.isCancellation(error) else { return }
             AppLogger.error("Auto sync failed (\(reason)): \(error.localizedDescription)")
         }
     }
 
-    private func refreshAuthenticatedTabsAfterSync() {
+    /// Local stores were just replaced by the cloud bundle; re-read them everywhere.
+    private func reloadLocalTabsAfterSync() {
+        guard isAuthenticated else { return }
+        DataFreshnessGate.shared.invalidate(
+            .spotsTrips,
+            .insightsTrips,
+            .stories,
+            .workbenchCatalog
+        )
         workbenchViewModel.reloadCatalog()
         workbenchViewModel.reloadChatHistory()
         spotsViewModel.refresh()
         debriefViewModel.refresh()
         anglerViewModel.refresh()
-        Task {
-            await challengesViewModel.refresh()
-            syncWorkbenchChallengeGearRules()
-            _ = enforceLiveChallengeWorkbenchRouting()
-        }
     }
 }

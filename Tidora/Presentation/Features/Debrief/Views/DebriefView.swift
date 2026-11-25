@@ -17,19 +17,23 @@ struct DebriefView: View {
                     if viewModel.isLoading && viewModel.report == nil {
                         PageLoadingView(style: .embedded, message: "Loading insights…")
                     } else if let message = viewModel.errorMessage, viewModel.report == nil {
-                        PhasePlaceholderView(
-                            title: "Unable to load insights",
-                            message: message,
-                            onRetry: { viewModel.refresh(force: true) }
-                        )
+                        refreshableScroll {
+                            PhasePlaceholderView(
+                                title: "Unable to load insights",
+                                message: message,
+                                onRetry: { Task { await viewModel.refreshFromPull() } }
+                            )
+                        }
                     } else if let report = viewModel.report, report.filteredTripCount == 0, viewModel.allTrips.isEmpty {
-                        PhasePlaceholderView(
-                            title: "No insights yet",
-                            message: "Complete a trip in Workbench to build your fishing review.",
-                            onRetry: { viewModel.refresh(force: true) }
-                        )
+                        refreshableScroll {
+                            PhasePlaceholderView(
+                                title: "No insights yet",
+                                message: "Complete a trip in Workbench to build your fishing review.",
+                                onRetry: { Task { await viewModel.refreshFromPull() } }
+                            )
+                        }
                     } else if let report = viewModel.report {
-                        ScrollView(.vertical, showsIndicators: false) {
+                        refreshableScroll {
                             VStack(alignment: .leading, spacing: 16) {
                                 filterBar(report: report)
 
@@ -62,8 +66,6 @@ struct DebriefView: View {
                             .frame(maxWidth: .infinity, alignment: .leading)
                             .fixedSize(horizontal: false, vertical: true)
                         }
-                        .frame(maxWidth: .infinity)
-                        .clipped()
                     } else {
                         PageLoadingView(style: .embedded)
                     }
@@ -72,7 +74,6 @@ struct DebriefView: View {
             .background(WorkbenchTheme.pageBackground.ignoresSafeArea())
             .toolbar(.hidden, for: .navigationBar)
             .onAppear { viewModel.onAppear() }
-            .refreshable { viewModel.refresh() }
             .sheet(item: $viewModel.selectedChoice) { choice in
                 InsightsChoiceDetailView(
                     choice: choice,
@@ -182,5 +183,17 @@ struct DebriefView: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(WorkbenchTheme.surface)
         .clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
+    }
+
+    private func refreshableScroll<Content: View>(@ViewBuilder content: () -> Content) -> some View {
+        ScrollView(.vertical, showsIndicators: false) {
+            content()
+                .frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .frame(maxWidth: .infinity)
+        .clipped()
+        .refreshable {
+            await viewModel.refreshFromPull()
+        }
     }
 }

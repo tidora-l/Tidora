@@ -14,6 +14,7 @@ final class DataFreshnessGate {
         case stories
         case anglerBlockedUsers
         case anglerCoverHydrate
+        case anglerProfile
         case workbenchWeather
         case workbenchCatalog
     }
@@ -26,9 +27,16 @@ final class DataFreshnessGate {
         static let stories: TimeInterval = 30
         /// Remote angler extras (blocks, cover hydrate).
         static let anglerRemote: TimeInterval = 300
+        /// Nickname / signature from /api/auth/me.
+        static let anglerProfile: TimeInterval = 60
         /// Homepage weather board.
         static let workbenchWeather: TimeInterval = 600
         static let workbenchCatalog: TimeInterval = 120
+        /// Cloud trips / spots / lures / stories bundle. Revalidated in the background
+        /// on launch, foreground, and tab entry once older than this.
+        static let cloudBundle: TimeInterval = 90
+        /// Wait before auto-retrying a failed cloud sync (pull-to-refresh ignores this).
+        static let cloudBundleFailureBackoff: TimeInterval = 30
     }
 
     private var lastSuccessAt: [String: Date] = [:]

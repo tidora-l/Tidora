@@ -10,6 +10,13 @@ final class CloudSyncCoordinator {
     private let syncRemote: SyncRemote
     private let mediaAssetIndex: LocalMediaAssetIndexStore
     private var lastSyncAt: Date?
+    private var lastFailureAt: Date?
+    private var inFlightSync: Task<Void, Error>?
+
+    /// Fired once per successful bundle sync so every screen can re-read local stores.
+    var onDidSync: (() -> Void)?
+
+    var isSyncing: Bool { inFlightSync != nil }
 
     init(
         catalog: FishingCatalogPort,
@@ -29,17 +36,57 @@ final class CloudSyncCoordinator {
         self.mediaAssetIndex = mediaAssetIndex ?? LocalMediaAssetIndexStore()
     }
 
-    /// Returns `true` when a sync ran, `false` when skipped by throttle.
+    /// Returns `true` when a sync ran (or an in-flight one was joined), `false` when the
+    /// local copy is still fresh or a recent failure is backing off.
     @discardableResult
-    func syncNowIfNeeded(minInterval: TimeInterval = 60) async throws -> Bool {
-        if let lastSyncAt, Date().timeIntervalSince(lastSyncAt) < minInterval {
-            return false
+    func syncNowIfNeeded(
+        minInterval: TimeInterval = 60,
+        failureBackoff: TimeInterval = 30
+    ) async throws -> Bool {
+        if inFlightSync == nil {
+            let now = Date()
+            if let lastSyncAt, now.timeIntervalSince(lastSyncAt) < minInterval {
+                return false
+            }
+            if let lastFailureAt, now.timeIntervalSince(lastFailureAt) < failureBackoff {
+                return false
+            }
         }
         try await syncNow()
         return true
     }
 
+    /// Concurrent callers share a single network round-trip.
     func syncNow() async throws {
+        if let inFlightSync {
+            try await inFlightSync.value
+            return
+        }
+        let task = Task { @MainActor in
+            try await self.performSync()
+        }
+        inFlightSync = task
+        defer { inFlightSync = nil }
+        do {
+            try await task.value
+            lastSyncAt = Date()
+            lastFailureAt = nil
+            onDidSync?()
+        } catch {
+            lastFailureAt = Date()
+            throw error
+        }
+    }
+
+    /// Clears throttle state so the next account always pulls fresh data.
+    func reset() {
+        inFlightSync?.cancel()
+        inFlightSync = nil
+        lastSyncAt = nil
+        lastFailureAt = nil
+    }
+
+    private func performSync() async throws {
         let spots = try catalog.loadSpots()
         let lures = try catalog.loadLures()
         let trips = try tripStore.loadCompletedTrips().filter { $0.status == .completed }
@@ -77,8 +124,6 @@ final class CloudSyncCoordinator {
             }
             try weatherSnapshotStore.upsertSnapshot(payload)
         }
-
-        lastSyncAt = Date()
     }
 
     /// Deletes a completed trip locally and best-effort removes it from the cloud.
