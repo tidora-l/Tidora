@@ -183,31 +183,59 @@ final class ToolPluginService {
     }
 
     func getCurrentLocation(callback: WXModuleKeepAliveCallback?) {
-        locationProvider.requestLocation { result in
+        locationProvider.requestLocation { (result: Result<CLLocation, Error>) in
             switch result {
             case let .success(location):
-                CLGeocoder().reverseGeocodeLocation(location) { placemarks, _ in
-                    let placemark = placemarks?.first
-                    callback?([
-                        "longitude": String(location.coordinate.longitude),
-                        "latitude": String(location.coordinate.latitude),
-                        "country": placemark?.country ?? "",
-                        "countryCode": placemark?.isoCountryCode ?? "",
-                        "feature": placemark?.name ?? "",
-                        "address": placemark?.thoroughfare ?? "",
-                        "addressTwo": placemark?.subThoroughfare ?? "",
-                        "prov": placemark?.locality ?? "",
-                        "city": placemark?.subLocality ?? "",
-                        "area": placemark?.administrativeArea ?? ""
-                    ], false)
-                }
+                Self.reverseGeocode(location, callback: callback)
             case let .failure(error):
-                callback?([
-                    "code": "2",
-                    "message": error.localizedDescription
-                ], false)
+                let payload: [String: Any] = Self.locationFailurePayload(error)
+                callback?(payload, false)
             }
         }
+    }
+
+    private static func reverseGeocode(_ location: CLLocation, callback: WXModuleKeepAliveCallback?) {
+        let geocoder = CLGeocoder()
+        geocoder.reverseGeocodeLocation(location) { (placemarks: [CLPlacemark]?, _: Error?) in
+            let placemark: CLPlacemark? = placemarks?.first
+            let payload: [String: Any] = locationSuccessPayload(location: location, placemark: placemark)
+            callback?(payload, false)
+        }
+    }
+
+    private static func locationSuccessPayload(location: CLLocation, placemark: CLPlacemark?) -> [String: Any] {
+        let coordinate: CLLocationCoordinate2D = location.coordinate
+        let longitude: String = String(coordinate.longitude)
+        let latitude: String = String(coordinate.latitude)
+        let country: String = placemark?.country ?? ""
+        let countryCode: String = placemark?.isoCountryCode ?? ""
+        let feature: String = placemark?.name ?? ""
+        let address: String = placemark?.thoroughfare ?? ""
+        let addressTwo: String = placemark?.subThoroughfare ?? ""
+        let prov: String = placemark?.locality ?? ""
+        let city: String = placemark?.subLocality ?? ""
+        let area: String = placemark?.administrativeArea ?? ""
+
+        var payload: [String: Any] = [:]
+        payload["longitude"] = longitude
+        payload["latitude"] = latitude
+        payload["country"] = country
+        payload["countryCode"] = countryCode
+        payload["feature"] = feature
+        payload["address"] = address
+        payload["addressTwo"] = addressTwo
+        payload["prov"] = prov
+        payload["city"] = city
+        payload["area"] = area
+        return payload
+    }
+
+    private static func locationFailurePayload(_ error: Error) -> [String: Any] {
+        let message: String = error.localizedDescription
+        var payload: [String: Any] = [:]
+        payload["code"] = "2"
+        payload["message"] = message
+        return payload
     }
 
     func startScreenShotMonitor(callback: WXModuleKeepAliveCallback?) {
