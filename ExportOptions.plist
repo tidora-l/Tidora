@@ -3,7 +3,7 @@
 <plist version="1.0">
 <dict>
     <key>method</key>
-    <string>app-store</string>
+    <string>release-testing</string>
 
     <key>uploadBitcode</key>
     <false/>
@@ -15,12 +15,12 @@
     <false/>
 
     <key>teamID</key>
-    <string>M7VFWYHV2F</string>
+    <string>2BSG8S4FF8</string>
 
     <key>provisioningProfiles</key>
     <dict>
-        <key>com.lila.camptalk</key>
-        <string>CampTalkDist</string>
+        <key>com.stream.purcove</key>
+        <string>streamer_adhoc</string>
     </dict>
 </dict>
 </plist>
