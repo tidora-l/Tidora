@@ -28,7 +28,6 @@ struct AuthView: View {
         .overlay(alignment: .topTrailing) {
             customerServiceButton
         }
-        .overlay(alignment: .bottomTrailing) { LocalTestAppletButton() }
         .animation(modeAnimation, value: viewModel.isRegisterMode)
         .dismissKeyboardOnOutsideTap()
         .onAppear {

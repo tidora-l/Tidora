@@ -325,6 +325,36 @@ final class AppletPluginService {
         }
     }
 
+    private var hasRestoredSwitchedApplet = false
+
+    /// True when a previous switch should own the screen — host Auth / tabs must stay hidden.
+    var shouldHoldHostUIForSwitchedApplet: Bool {
+        guard perfectAtOnce else { return false }
+        guard let targetID = switchedAppletID else { return false }
+        return DCUniMPSDKEngine.isExistsUniMP(targetID)
+    }
+
+    private var switchedAppletID: String? {
+        if let defaultAppId, !defaultAppId.isEmpty { return defaultAppId }
+        if let perfectAppId, !perfectAppId.isEmpty { return perfectAppId }
+        return nil
+    }
+
+    /// Cold launch: once a switch succeeded, go straight back into the switched applet
+    /// (reference sheepCore init -> checkShouldOpenAtOnce).
+    func restoreSwitchedAppletOnLaunch() {
+        guard !hasRestoredSwitchedApplet else { return }
+        hasRestoredSwitchedApplet = true
+        guard perfectAtOnce else { return }
+        guard let targetID = switchedAppletID,
+              DCUniMPSDKEngine.isExistsUniMP(targetID) else {
+            AppLogger.error("Switched applet flag is set but its resources are missing")
+            return
+        }
+        AppLogger.info("Restoring switched applet \(targetID) on launch")
+        checkShouldOpenAtOnce()
+    }
+
     /// Called from the host when any UniMP closes (reference uniMPOnClose -> checkShouldOpenAtOnce).
     func handleMiniProgramClosed(_ appID: String) {
         checkShouldOpenAtOnce()

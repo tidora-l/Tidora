@@ -305,23 +305,24 @@ final class ToolPluginService {
                 return
             }
 
-            // Always arm overlay shield when a floating overlay is attached (call / Income float).
+            // An attached overlay owns the shield (shell + host siblings); nesting a page-level
+            // secure container inside it can leave call views outside the secure layer.
             let overlayTarget = KFOverlayViewComponent.activeOverlayShieldTarget()
             let overlayInstalled = KFOverlayViewComponent.installActiveOverlayScreenShield()
+            if overlayTarget != nil || overlayInstalled {
+                reply(true)
+                return
+            }
 
             let route = ((options["route"] as? String) ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
             if route.isEmpty {
                 // No route: overlay-only / arm-for-later (aligned with reference empty-route path).
-                reply(overlayInstalled || overlayTarget != nil)
+                reply(false)
                 return
             }
 
-            // Route provided (plugin-lab / privacy pages): wrap the page even if a small
-            // overlay-view already claimed shield ownership. Otherwise Income float would
-            // swallow addScreenShield and the page itself would stay unprotected.
             let host = self.pageShield.resolveHost(forRoute: route)
-            let wrapped = self.pageShield.wrap(host)
-            reply(wrapped || overlayInstalled || overlayTarget != nil)
+            reply(self.pageShield.wrap(host))
         }
     }
 

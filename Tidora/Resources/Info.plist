@@ -57,13 +57,6 @@
 	<array>
 		<string>remote-notification</string>
 	</array>
-	<key>LocalTestApplet</key>
-	<dict>
-		<key>AppID</key>
-		<string>__UNI__B7BBF50</string>
-		<key>WgtResourceName</key>
-		<string>__UNI__B7BBF50</string>
-	</dict>
 	<key>UniMiniApps</key>
 	<dict>
 		<key>knowledgePlaza</key>

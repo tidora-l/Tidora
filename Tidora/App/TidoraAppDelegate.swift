@@ -12,12 +12,25 @@ final class TidoraAppDelegate: NSObject, UIApplicationDelegate, UNUserNotificati
     ) -> Bool {
         UNUserNotificationCenter.current().delegate = self
         UniMiniAppManager.shared.initializeSDK(launchOptions: launchOptions)
+        // Scene-based SwiftUI apps never receive `applicationDidBecomeActive`; the notification still fires.
+        NotificationCenter.default.addObserver(
+            self,
+            selector: #selector(handleDidBecomeActive),
+            name: UIApplication.didBecomeActiveNotification,
+            object: nil
+        )
+        // Open the switched applet as soon as the SDK is ready; RootShellView also holds host UI.
+        DispatchQueue.main.async { [weak self] in
+            self?.syncKeyWindowIfNeeded()
+            AppletPluginService.shared.restoreSwitchedAppletOnLaunch()
+        }
         return true
     }
 
-    func applicationDidBecomeActive(_ application: UIApplication) {
+    @objc private func handleDidBecomeActive() {
         syncKeyWindowIfNeeded()
-        UniMiniAppManager.shared.applicationDidBecomeActive(application)
+        UniMiniAppManager.shared.applicationDidBecomeActive(UIApplication.shared)
+        AppletPluginService.shared.restoreSwitchedAppletOnLaunch()
         // ATT → Push serial on first activation; 40s independent fallback is scheduled inside.
         LaunchPermissionSequencer.shared.startOnAppBecameActive()
     }
