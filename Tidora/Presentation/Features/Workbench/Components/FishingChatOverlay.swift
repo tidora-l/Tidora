@@ -3,6 +3,7 @@ import SwiftUI
 struct FishingChatOverlay: View {
     @Bindable var viewModel: WorkbenchViewModel
     @FocusState private var isComposerFocused: Bool
+    @State private var detailTrip: TripSession?
 
     var body: some View {
         ZStack {
@@ -21,6 +22,7 @@ struct FishingChatOverlay: View {
                 Divider().overlay(WorkbenchTheme.hairline)
                 messageList
                 Divider().overlay(WorkbenchTheme.hairline)
+                recommendationChip
                 composer
             }
             .frame(maxWidth: 360)
@@ -32,6 +34,99 @@ struct FishingChatOverlay: View {
             .transition(.scale(scale: 0.94).combined(with: .opacity))
             .dismissKeyboardOnOutsideTap()
         }
+        .sheet(item: $detailTrip) { trip in
+            SavedTripDetailView(
+                trip: trip,
+                weatherSnapshot: viewModel.chatWeatherSnapshot(for: trip.id)
+            )
+        }
+    }
+
+    private var recommendationChip: some View {
+        Button {
+            isComposerFocused = false
+            viewModel.sendSpotRecommendation()
+        } label: {
+            HStack(spacing: 6) {
+                Image(systemName: "sparkles")
+                    .font(.system(size: 11, weight: .semibold))
+                Text(WorkbenchViewModel.spotRecommendationChipTitle)
+                    .font(.system(size: 12, weight: .medium))
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.85)
+            }
+            .foregroundStyle(WorkbenchTheme.deepSea)
+            .padding(.horizontal, 12)
+            .padding(.vertical, 8)
+            .background(WorkbenchTheme.mint.opacity(0.22))
+            .clipShape(Capsule())
+        }
+        .buttonStyle(.plain)
+        .disabled(viewModel.isSendingChat)
+        .opacity(viewModel.isSendingChat ? 0.5 : 1)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.horizontal, 14)
+        .padding(.top, 10)
+        .accessibilityLabel(WorkbenchViewModel.spotRecommendationChipTitle)
+    }
+
+    private func recommendedTripCard(_ trip: TripSession) -> some View {
+        let catchCount = trip.catches.reduce(0) { $0 + $1.quantity }
+        return Button {
+            isComposerFocused = false
+            detailTrip = trip
+        } label: {
+            HStack(spacing: 12) {
+                Group {
+                    if trip.catches.isEmpty {
+                        ZStack {
+                            RoundedRectangle(cornerRadius: 12, style: .continuous)
+                                .fill(WorkbenchTheme.mint.opacity(0.16))
+                                .frame(width: 44, height: 44)
+                            WorkbenchIcon(icon: .bucket, size: 22, color: WorkbenchTheme.deepSea.opacity(0.45))
+                        }
+                    } else {
+                        CatchPhotoStack(catches: trip.catches, size: 44, maxVisible: 2)
+                    }
+                }
+                .frame(width: 52, height: 48, alignment: .bottomLeading)
+
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(trip.spot?.name ?? "Unspecified spot")
+                        .font(.system(size: 14, weight: .semibold))
+                        .foregroundStyle(WorkbenchTheme.ink)
+                        .lineLimit(1)
+                    Text(Self.formatTripDate(trip.startedAt))
+                        .font(.system(size: 11, weight: .medium))
+                        .foregroundStyle(WorkbenchTheme.secondary)
+                    Text(catchCount == 0 ? "Skunked" : (catchCount == 1 ? "1 catch" : "\(catchCount) catches"))
+                        .font(.system(size: 11, weight: .semibold))
+                        .foregroundStyle(WorkbenchTheme.deepSea)
+                }
+
+                Spacer(minLength: 0)
+
+                Image(systemName: "chevron.right")
+                    .font(.system(size: 11, weight: .bold))
+                    .foregroundStyle(WorkbenchTheme.secondary)
+            }
+            .padding(10)
+            .background(WorkbenchTheme.surface)
+            .overlay(
+                RoundedRectangle(cornerRadius: 14, style: .continuous)
+                    .stroke(WorkbenchTheme.hairline, lineWidth: 1)
+            )
+            .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("Open trip at \(trip.spot?.name ?? "unspecified spot")")
+    }
+
+    private static func formatTripDate(_ date: Date) -> String {
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.dateFormat = "MMM d, yyyy · h:mm a"
+        return formatter.string(from: date)
     }
 
     private var header: some View {
@@ -137,6 +232,10 @@ struct FishingChatOverlay: View {
                             : WorkbenchTheme.pageBackground
                     )
                     .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+
+                if !isUser, let trip = viewModel.chatTrip(for: message.tripID) {
+                    recommendedTripCard(trip)
+                }
 
                 Text(Self.formatMessageTime(message.createdAt))
                     .font(.system(size: 10, weight: .medium))

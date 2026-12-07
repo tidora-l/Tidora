@@ -955,11 +955,16 @@ final class ChallengesViewModel {
         guard !uid.isEmpty else { return }
 
         // Only final settled results — never the interim early-exit waiting state.
-        if let finished = completedChallengeRecords.first(where: {
+        let unseen = completedChallengeRecords.filter {
             $0.result != nil && !hasShownOutcome($0.id)
-        }) {
-            queueOutcome(for: finished, present: pendingOutcomeChallengeID == nil)
         }
+        // Several results may have piled up while the user was away: remind only the latest one
+        // and mark the older ones as seen so they never pop up afterwards.
+        guard let latest = unseen.max(by: { $0.endsAt < $1.endsAt }) else { return }
+        for challenge in unseen where challenge.id != latest.id {
+            markOutcomeShown(challenge.id)
+        }
+        queueOutcome(for: latest, present: pendingOutcomeChallengeID == nil)
     }
 
     private func queueOutcome(for challenge: FishingChallenge, present: Bool) {

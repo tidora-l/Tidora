@@ -47,6 +47,10 @@ final class AnglerViewModel {
     private let localSignatureKey = AppPreferenceKey.localAnglerSignature
     static let signatureMaxLength = 23
     private let localAvatarFile = "angler_avatar.jpg"
+    /// Account that owns the cached avatar file, so a previous account's photo is never shown.
+    private let avatarOwnerKey = "angler.avatarOwnerID"
+    /// Server URL the cached avatar was downloaded from.
+    private let avatarSourceURLKey = "angler.avatarSourceURL"
     private let localHomeBackgroundFile = "angler_home_background.jpg"
 
     init(
@@ -200,6 +204,7 @@ final class AnglerViewModel {
         if let avatarJPEGData {
             let url = avatarFileURL()
             try? avatarJPEGData.write(to: url, options: .atomic)
+            markAvatarCache(sourceURL: nil)
             Task { await uploadAvatarToServer(avatarJPEGData) }
         }
 
@@ -225,7 +230,7 @@ final class AnglerViewModel {
     }
 
     func clearLocalAvatar() {
-        try? FileManager.default.removeItem(at: avatarFileURL())
+        removeCachedAvatar()
         refreshAvatar()
         Task { await clearAvatarOnServer() }
     }
@@ -404,7 +409,55 @@ final class AnglerViewModel {
     }
 
     private func refreshAvatar() {
+        if let owner = preferences.string(forKey: avatarOwnerKey),
+           let currentID = authProfileStore.profile?.id,
+           owner != currentID {
+            avatarImage = nil
+            return
+        }
         avatarImage = loadImage(at: avatarFileURL())
+    }
+
+    /// Mirrors the account avatar from the server into the local cache file.
+    private func syncAvatar(from user: AuthUserDTO) async {
+        let remote = user.avatarPublicURL?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        let ownedByUser = preferences.string(forKey: avatarOwnerKey) == user.id
+        let hasFile = FileManager.default.fileExists(atPath: avatarFileURL().path)
+
+        guard !remote.isEmpty, let url = URL(string: remote) else {
+            if !ownedByUser {
+                removeCachedAvatar()
+                refreshAvatar()
+            }
+            return
+        }
+
+        let cachedSource = preferences.string(forKey: avatarSourceURLKey)
+        if ownedByUser, hasFile, cachedSource == remote || cachedSource == nil {
+            return
+        }
+
+        do {
+            let image = try await KingfisherImageCacheBootstrap.retrieveImage(from: url)
+            guard let jpeg = ImageCompressor.jpegData(from: image, options: .profile) else { return }
+            try? jpeg.write(to: avatarFileURL(), options: .atomic)
+            preferences.setString(user.id, forKey: avatarOwnerKey)
+            preferences.setString(remote, forKey: avatarSourceURLKey)
+            refreshAvatar()
+        } catch {
+            AppLogger.error("Avatar download failed: \(error.localizedDescription)")
+        }
+    }
+
+    private func markAvatarCache(sourceURL: String?) {
+        preferences.setString(authProfileStore.profile?.id, forKey: avatarOwnerKey)
+        preferences.setString(sourceURL, forKey: avatarSourceURLKey)
+    }
+
+    private func removeCachedAvatar() {
+        try? FileManager.default.removeItem(at: avatarFileURL())
+        preferences.setString(nil, forKey: avatarOwnerKey)
+        preferences.setString(nil, forKey: avatarSourceURLKey)
     }
 
     private func refreshAtlas() {
@@ -482,6 +535,7 @@ final class AnglerViewModel {
             )
             let publicURL = SupabaseStorageClient.shared.publicURL(for: objectPath)?.absoluteString
             _ = try await authRemote.updateAvatar(objectPath: objectPath, publicURL: publicURL)
+            markAvatarCache(sourceURL: publicURL)
             let fingerprint = "\(jpegData.count)-\(jpegData.prefix(32).map { String(format: "%02x", $0) }.joined())"
             preferences.setString(fingerprint, forKey: "challenge.localAvatarSyncedFingerprint")
         } catch {
@@ -532,6 +586,7 @@ final class AnglerViewModel {
             let user = try await authRemote.me()
             applyRemoteProfileFields(user)
             gate.end(.anglerProfile, success: true)
+            await syncAvatar(from: user)
         } catch {
             gate.end(.anglerProfile, success: false)
             AppLogger.error("Profile fields refresh failed: \(error.localizedDescription)")
@@ -545,6 +600,7 @@ final class AnglerViewModel {
             let user = try await authRemote.me()
             applyRemoteProfileFields(user)
             DataFreshnessGate.shared.markSuccess(.anglerProfile)
+            await syncAvatar(from: user)
             if let urlString = user.coverPublicURL?.trimmingCharacters(in: .whitespacesAndNewlines),
                !urlString.isEmpty,
                let url = URL(string: urlString) {
@@ -552,15 +608,6 @@ final class AnglerViewModel {
                 if let jpeg = ImageCompressor.jpegData(from: image, options: .cover) {
                     try? jpeg.write(to: homeBackgroundFileURL(), options: .atomic)
                     refreshHomeBackground()
-                }
-            }
-            if let urlString = user.avatarPublicURL?.trimmingCharacters(in: .whitespacesAndNewlines),
-               !urlString.isEmpty,
-               let url = URL(string: urlString) {
-                let image = try await KingfisherImageCacheBootstrap.retrieveImage(from: url)
-                if let jpeg = ImageCompressor.jpegData(from: image, options: .profile) {
-                    try? jpeg.write(to: avatarFileURL(), options: .atomic)
-                    refreshAvatar()
                 }
             }
         } catch {

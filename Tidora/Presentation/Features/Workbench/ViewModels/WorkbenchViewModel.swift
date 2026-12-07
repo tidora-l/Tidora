@@ -31,6 +31,8 @@ struct FishingChatMessageItem: Identifiable, Equatable, Codable {
     let createdAt: Date
     var updatedAt: Date
     var kind: FishingChatMessageKind
+    /// Past trip suggested alongside an assistant recommendation.
+    var tripID: String?
 
     init(
         id: String = UUID().uuidString,
@@ -38,7 +40,8 @@ struct FishingChatMessageItem: Identifiable, Equatable, Codable {
         content: String,
         createdAt: Date = Date(),
         updatedAt: Date = Date(),
-        kind: FishingChatMessageKind = .message
+        kind: FishingChatMessageKind = .message,
+        tripID: String? = nil
     ) {
         self.id = id
         self.role = role
@@ -46,10 +49,11 @@ struct FishingChatMessageItem: Identifiable, Equatable, Codable {
         self.createdAt = createdAt
         self.updatedAt = updatedAt
         self.kind = kind
+        self.tripID = tripID
     }
 
     enum CodingKeys: String, CodingKey {
-        case id, role, content, createdAt, updatedAt, kind
+        case id, role, content, createdAt, updatedAt, kind, tripID
     }
 
     init(from decoder: Decoder) throws {
@@ -60,6 +64,7 @@ struct FishingChatMessageItem: Identifiable, Equatable, Codable {
         createdAt = try container.decodeIfPresent(Date.self, forKey: .createdAt) ?? Date()
         updatedAt = try container.decodeIfPresent(Date.self, forKey: .updatedAt) ?? createdAt
         kind = try container.decodeIfPresent(FishingChatMessageKind.self, forKey: .kind) ?? .message
+        tripID = try container.decodeIfPresent(String.self, forKey: .tripID)
     }
 }
 
@@ -193,10 +198,18 @@ final class WorkbenchViewModel {
     private(set) var isHomepageTipVisible = false
     var showFishingChat = false
     var showStartCountdown = false
+    /// In-memory only: every app launch starts a fresh AI conversation.
     private(set) var chatMessages: [FishingChatMessageItem] = []
     var chatDraft = ""
     private(set) var isSendingChat = false
     private(set) var chatErrorMessage: String?
+    /// Trips referenced by recommendation cards in the current conversation.
+    private var chatTripsByID: [String: TripSession] = [:]
+
+    static let spotRecommendationChipTitle = "Recommend where to fish today based on the current weather"
+    private static let spotRecommendationPrompt =
+        "Based on today's current weather, recommend where I should go fishing today. "
+        + "Use my past fishing records to explain the choice."
 
     private let coordinator: TripSessionCoordinator
     private let catalog: FishingCatalogPort
@@ -213,6 +226,9 @@ final class WorkbenchViewModel {
     private var chatSendTask: Task<Void, Never>?
     private var didRequestHomepageTipThisLaunch = false
     private var didSeedHomepageTipInChat = false
+    /// True while the robot row shows the "weather unavailable" notice instead of an AI tip.
+    private var isShowingWeatherNotice = false
+    private var didDismissWeatherNotice = false
     private var isEndingTrip = false
     /// True when the angler was already on break before opening the review dashboard.
     private(set) var reviewHoldStartedWhilePaused = false
@@ -440,13 +456,8 @@ final class WorkbenchViewModel {
         }
     }
 
-    func reloadChatHistory() {
-        do {
-            chatMessages = try aiChatStore.loadMessages()
-        } catch {
-            AppLogger.error("Failed to load AI chat history: \(error.localizedDescription)")
-        }
-    }
+    /// Chat is session-only; persisted history is intentionally not restored.
+    func reloadChatHistory() {}
 
     func onDisappear() {
         stopTicker()
@@ -469,6 +480,10 @@ final class WorkbenchViewModel {
     }
 
     func dismissHomepageTip() {
+        if isShowingWeatherNotice {
+            isShowingWeatherNotice = false
+            didDismissWeatherNotice = true
+        }
         homepageTipTask?.cancel()
         homepageTipTask = nil
         isHomepageTipVisible = false
@@ -496,11 +511,29 @@ final class WorkbenchViewModel {
     func sendChatMessage() {
         let trimmed = chatDraft.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty, !isSendingChat else { return }
-
-        seedChatWithHomepageTipIfNeeded()
         chatDraft = ""
+        sendChat(trimmed, recommendTrip: false)
+    }
+
+    /// Quick prompt above the composer: weather-based spot advice plus a matching past trip card.
+    func sendSpotRecommendation() {
+        guard !isSendingChat else { return }
+        sendChat(Self.spotRecommendationPrompt, recommendTrip: true)
+    }
+
+    func chatTrip(for id: String?) -> TripSession? {
+        guard let id else { return nil }
+        return chatTripsByID[id]
+    }
+
+    func chatWeatherSnapshot(for tripID: String) -> WeatherSnapshotPayload? {
+        try? weatherSnapshotStore.loadSnapshot(tripID: tripID)
+    }
+
+    private func sendChat(_ trimmed: String, recommendTrip: Bool) {
+        seedChatWithHomepageTipIfNeeded()
         chatErrorMessage = nil
-        appendAndPersistChatMessage(
+        appendChatMessage(
             FishingChatMessageItem(role: .user, content: trimmed, kind: .message)
         )
         isSendingChat = true
@@ -509,6 +542,7 @@ final class WorkbenchViewModel {
             FishingChatMessagePayload(role: $0.role.rawValue, content: $0.content)
         }
         let context = makeFishingChatContext()
+        let completed = recommendTrip ? ((try? coordinator.completedTrips()) ?? []) : []
 
         chatSendTask?.cancel()
         chatSendTask = Task { @MainActor [weak self] in
@@ -518,56 +552,96 @@ final class WorkbenchViewModel {
                     FishingChatRequestPayload(messages: outbound, context: context)
                 )
                 guard !Task.isCancelled else { return }
-                let reply = dto.reply.trimmingCharacters(in: .whitespacesAndNewlines)
-                if !reply.isEmpty {
-                    appendAndPersistChatMessage(
-                        FishingChatMessageItem(role: .assistant, content: reply, kind: .message)
-                    )
-                } else {
+                var reply = dto.reply.trimmingCharacters(in: .whitespacesAndNewlines)
+                if reply.isEmpty {
                     AppLogger.error(
                         "AI chat empty from server. source=\(dto.source ?? "nil") reason=\(dto.reason ?? "nil")"
                     )
-                    appendAndPersistChatMessage(
-                        FishingChatMessageItem(
-                            role: .assistant,
-                            content: Self.localChatReply(for: trimmed, weather: homepageWeather),
-                            kind: .message
-                        )
-                    )
+                    reply = Self.localChatReply(for: trimmed, weather: homepageWeather)
                 }
+                appendAssistantReply(reply, recommendTrip: recommendTrip, trips: completed)
                 isSendingChat = false
             } catch {
                 guard !Task.isCancelled else { return }
                 AppLogger.error("AI chat request failed: \(error.localizedDescription)")
-                appendAndPersistChatMessage(
-                    FishingChatMessageItem(
-                        role: .assistant,
-                        content: Self.localChatReply(for: trimmed, weather: homepageWeather),
-                        kind: .message
-                    )
+                appendAssistantReply(
+                    Self.localChatReply(for: trimmed, weather: homepageWeather),
+                    recommendTrip: recommendTrip,
+                    trips: completed
                 )
                 isSendingChat = false
             }
         }
     }
 
+    private func appendAssistantReply(_ reply: String, recommendTrip: Bool, trips: [TripSession]) {
+        var tripID: String?
+        if recommendTrip, let trip = recommendedTrip(for: reply, from: trips) {
+            chatTripsByID[trip.id] = trip
+            tripID = trip.id
+        }
+        appendChatMessage(
+            FishingChatMessageItem(role: .assistant, content: reply, kind: .message, tripID: tripID)
+        )
+    }
+
+    /// Prefers a trip whose spot the reply names; otherwise the trip that best matches today's weather and catches.
+    private func recommendedTrip(for reply: String, from trips: [TripSession]) -> TripSession? {
+        let candidates = trips.filter { $0.endedAt != nil || !$0.catches.isEmpty }
+        guard !candidates.isEmpty else { return nil }
+
+        let lowerReply = reply.lowercased()
+        let mentioned = candidates.filter { trip in
+            guard let name = trip.spot?.name.trimmingCharacters(in: .whitespacesAndNewlines),
+                  name.count >= 3 else { return false }
+            return lowerReply.contains(name.lowercased())
+        }
+        let pool = mentioned.isEmpty ? candidates : mentioned
+
+        return pool.max { lhs, rhs in
+            let left = recommendationScore(lhs)
+            let right = recommendationScore(rhs)
+            if left != right { return left < right }
+            return lhs.startedAt < rhs.startedAt
+        }
+    }
+
+    private func recommendationScore(_ trip: TripSession) -> Double {
+        let catchCount = trip.catches.reduce(0) { $0 + $1.quantity }
+        var score = Double(min(catchCount, 20))
+        if trip.spot != nil { score += 2 }
+
+        guard let today = homepageWeather, today.condition != "Unavailable",
+              let values = chatWeatherSnapshot(for: trip.id)?.confirmedData else {
+            return score
+        }
+        if let condition = values.condition?.lowercased(), !condition.isEmpty {
+            let todayCondition = today.condition.lowercased()
+            if todayCondition.contains(condition) || condition.contains(todayCondition) {
+                score += 4
+            }
+        }
+        if let past = values.airTemperatureC, let now = today.temperatureC, abs(past - now) <= 5 {
+            score += 2
+        }
+        if let past = values.windSpeedMps, let now = today.windSpeedMps, abs(past - now) <= 3 {
+            score += 1
+        }
+        return score
+    }
+
     private func seedChatWithHomepageTipIfNeeded() {
-        guard !didSeedHomepageTipInChat else { return }
+        guard !didSeedHomepageTipInChat, !isShowingWeatherNotice else { return }
         let tip = homepageFishingTip?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
         guard !tip.isEmpty else { return }
         didSeedHomepageTipInChat = true
-        appendAndPersistChatMessage(
+        appendChatMessage(
             FishingChatMessageItem(role: .assistant, content: tip, kind: .tip)
         )
     }
 
-    private func appendAndPersistChatMessage(_ message: FishingChatMessageItem) {
+    private func appendChatMessage(_ message: FishingChatMessageItem) {
         chatMessages.append(message)
-        do {
-            try aiChatStore.appendMessage(message)
-        } catch {
-            AppLogger.error("Failed to save AI chat message: \(error.localizedDescription)")
-        }
     }
 
     private func makeFishingChatContext() -> FishingChatContextPayload {
@@ -918,6 +992,8 @@ final class WorkbenchViewModel {
             )
             homepageWeather = summary
             gate.end(.workbenchWeather, success: true)
+            didDismissWeatherNotice = false
+            clearWeatherNoticeIfNeeded()
             if requestTip {
                 requestHomepageTipIfNeeded(for: summary)
             }
@@ -936,7 +1012,27 @@ final class WorkbenchViewModel {
                     humidity: nil
                 )
             }
+            if !(error is CancellationError), homepageWeather?.condition == "Unavailable" {
+                showWeatherUnavailableNotice()
+            }
         }
+    }
+
+    /// Robot row message when weather cannot be loaded (same fetch logic, only the fallback text is new).
+    private func showWeatherUnavailableNotice() {
+        guard !isShowingWeatherNotice, !didDismissWeatherNotice else { return }
+        isShowingWeatherNotice = true
+        isHomepageTipVisible = true
+        isLoadingHomepageTip = false
+        homepageFishingTip = "Unable to get current weather information. Please enable location to get it."
+    }
+
+    private func clearWeatherNoticeIfNeeded() {
+        guard isShowingWeatherNotice else { return }
+        isShowingWeatherNotice = false
+        isHomepageTipVisible = false
+        isLoadingHomepageTip = false
+        homepageFishingTip = nil
     }
 
     private func requestHomepageTipIfNeeded(for weather: HomepageWeatherSummary) {

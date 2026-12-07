@@ -203,8 +203,13 @@ struct AnglerView: View {
             coverArtwork
                 .frame(width: width, height: coverHeight, alignment: .center)
                 .clipped()
+                // Overscroll at the top: zoom the cover from its bottom edge so it fills the gap.
+                .visualEffect { content, geometry in
+                    let overscroll = max(0, geometry.frame(in: .named("anglerScroll")).minY)
+                    let scale = (coverHeight + overscroll) / coverHeight
+                    return content.scaleEffect(scale, anchor: .bottom)
+                }
         }
-        .clipped()
     }
 
     @ViewBuilder
