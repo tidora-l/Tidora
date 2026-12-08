@@ -176,6 +176,7 @@ final class AuthViewModel {
         let raw = (error as? LocalizedError)?.errorDescription ?? error.localizedDescription
         let normalized = raw.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
         if normalized.contains("invalid email or password")
+            || normalized.contains("authentication failed")
             || normalized == "unauthorized"
             || normalized.contains("http error (401)") {
             return "Incorrect email or password. Please try again."

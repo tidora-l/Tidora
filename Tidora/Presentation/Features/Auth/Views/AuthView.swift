@@ -35,13 +35,16 @@ struct AuthView: View {
         .onAppear {
             KeyboardPrewarmer.warmIfNeeded()
         }
-        .onChange(of: viewModel.email) { _, _ in
+        .onChange(of: viewModel.email) { oldValue, newValue in
+            guard oldValue != newValue else { return }
             viewModel.clearAuthFeedback()
         }
-        .onChange(of: viewModel.password) { _, _ in
+        .onChange(of: viewModel.password) { oldValue, newValue in
+            guard oldValue != newValue else { return }
             viewModel.clearAuthFeedback()
         }
-        .onChange(of: viewModel.confirmPassword) { _, _ in
+        .onChange(of: viewModel.confirmPassword) { oldValue, newValue in
+            guard oldValue != newValue else { return }
             viewModel.clearAuthFeedback()
         }
         .onChange(of: viewModel.errorMessage) { _, message in

@@ -110,7 +110,13 @@ final class URLSessionAPIClient: APIClient {
             )
 
             if httpResponse.statusCode == 401 {
-                onUnauthorized?()
+                // Login/register 401 must not wipe the auth screen. Only expire a
+                // session that was actually attached to this request.
+                let sentAuthorization = request.value(forHTTPHeaderField: "Authorization")?
+                    .trimmingCharacters(in: .whitespacesAndNewlines)
+                if let sentAuthorization, !sentAuthorization.isEmpty {
+                    onUnauthorized?()
+                }
                 if let envelope = try? decoder.decode(APIErrorEnvelope.self, from: data) {
                     let details = envelope.error?.details?.trimmingCharacters(in: .whitespacesAndNewlines)
                     if let details, !details.isEmpty {
