@@ -72,10 +72,20 @@ struct HomepageHeroLottieView: View {
         Button {
             onOpenChat?()
         } label: {
-            WorkbenchIcon(icon: .aiRobot, size: 22, color: WorkbenchTheme.mint)
-                .boardTextShadow(textShadow)
-                .frame(width: 36, height: 36)
-                .contentShape(Rectangle())
+            HStack(alignment: .center, spacing: 10) {
+                WorkbenchIcon(icon: .aiRobot, size: 22, color: WorkbenchTheme.mint)
+                    .boardTextShadow(textShadow)
+                    .frame(width: 28, height: 28)
+
+                Text("Anything I can help with? Ask me a question.")
+                    .font(.system(size: 13, weight: .semibold))
+                    .foregroundStyle(primaryText)
+                    .lineLimit(2)
+                    .multilineTextAlignment(.leading)
+                    .boardTextShadow(textShadow)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
+            .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         .accessibilityLabel("Open Tidora AI chat")

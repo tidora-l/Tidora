@@ -226,92 +226,79 @@ struct AnglerBlockedUsersView: View {
     @State private var pendingUnblock: BlockedUserItem?
 
     var body: some View {
-        List {
+        Group {
             if !viewModel.isSignedIn {
-                Section {
-                    AnglerSettingsIconRow(
-                        icon: "person.crop.circle.badge.questionmark",
-                        tint: WorkbenchTheme.secondary,
-                        title: "Sign in required",
-                        value: "Sign in to view and manage blocked anglers",
-                        showsChevron: false
-                    )
+                blockedUsersList {
+                    Section {
+                        AnglerSettingsIconRow(
+                            icon: "person.crop.circle.badge.questionmark",
+                            tint: WorkbenchTheme.secondary,
+                            title: "Sign in required",
+                            value: "Sign in to view and manage blocked anglers",
+                            showsChevron: false
+                        )
+                    }
                 }
             } else if viewModel.isLoadingBlockedUsers && viewModel.blockedUsers.isEmpty {
-                Section {
-                    PageLoadingView(style: .embedded, size: 120, message: "Loading blocked users…")
-                        .frame(maxWidth: .infinity)
-                        .frame(height: 180)
-                        .listRowInsets(EdgeInsets())
-                        .listRowBackground(Color.white)
-                }
+                PageLoadingView(style: .embedded, size: 120, message: "Loading blocked users…")
             } else if viewModel.blockedUsers.isEmpty {
-                Section {
-                    AnglerSettingsIconRow(
-                        icon: "checkmark.shield.fill",
-                        tint: WorkbenchTheme.mint,
-                        title: "No blocked anglers",
-                        value: "Blocked users from challenges will appear here",
-                        showsChevron: false
-                    )
-                } footer: {
-                    Text("You can unblock someone anytime. Unblocking restores social visibility where allowed.")
-                }
+                blockedUsersEmptyState
             } else {
-                Section {
-                    ForEach(viewModel.blockedUsers) { item in
-                        HStack(spacing: 12) {
-                            Image(systemName: "person.fill")
-                                .font(.system(size: 13, weight: .semibold))
-                                .foregroundStyle(.white)
-                                .frame(width: 30, height: 30)
-                                .background(
-                                    WorkbenchTheme.deepSea,
-                                    in: RoundedRectangle(cornerRadius: 8, style: .continuous)
-                                )
+                blockedUsersList {
+                    Section {
+                        ForEach(viewModel.blockedUsers) { item in
+                            HStack(spacing: 12) {
+                                Image(systemName: "person.fill")
+                                    .font(.system(size: 13, weight: .semibold))
+                                    .foregroundStyle(.white)
+                                    .frame(width: 30, height: 30)
+                                    .background(
+                                        WorkbenchTheme.deepSea,
+                                        in: RoundedRectangle(cornerRadius: 8, style: .continuous)
+                                    )
 
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text(item.user.displayName)
-                                    .font(.system(size: 16, weight: .semibold))
-                                    .foregroundStyle(WorkbenchTheme.ink)
-                                if let createdAt = item.createdAt {
-                                    Text(blockedDateText(createdAt))
-                                        .font(.system(size: 12, weight: .medium))
-                                        .foregroundStyle(WorkbenchTheme.secondary)
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text(item.user.displayName)
+                                        .font(.system(size: 16, weight: .semibold))
+                                        .foregroundStyle(WorkbenchTheme.ink)
+                                    if let createdAt = item.createdAt {
+                                        Text(blockedDateText(createdAt))
+                                            .font(.system(size: 12, weight: .medium))
+                                            .foregroundStyle(WorkbenchTheme.secondary)
+                                    }
                                 }
-                            }
 
-                            Spacer(minLength: 0)
+                                Spacer(minLength: 0)
 
-                            Button("Unblock") {
-                                pendingUnblock = item
+                                Button("Unblock") {
+                                    pendingUnblock = item
+                                }
+                                .font(.system(size: 13, weight: .semibold))
+                                .foregroundStyle(WorkbenchTheme.deepSea)
+                                .padding(.horizontal, 12)
+                                .padding(.vertical, 7)
+                                .background(WorkbenchTheme.mint.opacity(0.35))
+                                .clipShape(Capsule())
+                                .buttonStyle(.plain)
                             }
-                            .font(.system(size: 13, weight: .semibold))
-                            .foregroundStyle(WorkbenchTheme.deepSea)
-                            .padding(.horizontal, 12)
-                            .padding(.vertical, 7)
-                            .background(WorkbenchTheme.mint.opacity(0.35))
-                            .clipShape(Capsule())
-                            .buttonStyle(.plain)
+                            .padding(.vertical, 2)
                         }
-                        .padding(.vertical, 2)
+                    } header: {
+                        Text("Blocked")
+                    } footer: {
+                        Text("Unblock removes the restriction so you can interact again where the app allows.")
                     }
-                } header: {
-                    Text("Blocked")
-                } footer: {
-                    Text("Unblock removes the restriction so you can interact again where the app allows.")
-                }
-            }
 
-            if let status = viewModel.statusMessage {
-                Section {
-                    Text(status)
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
+                    if let status = viewModel.statusMessage {
+                        Section {
+                            Text(status)
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                        }
+                    }
                 }
             }
         }
-        .scrollContentBackground(.hidden)
         .tidoraSubpage("Blocked Users", eyebrow: "ANGLER")
         .task {
             await viewModel.loadBlockedUsers()
@@ -341,6 +328,27 @@ struct AnglerBlockedUsersView: View {
         } message: {
             Text("They will be removed from your block list.")
         }
+    }
+
+    private var blockedUsersEmptyState: some View {
+        VStack(spacing: 14) {
+            Image(systemName: "checkmark.shield.fill")
+                .font(.system(size: 28, weight: .semibold))
+                .foregroundStyle(WorkbenchTheme.mint)
+            Text("Blocked users from challenges will appear here")
+                .font(.system(size: 15, weight: .medium))
+                .foregroundStyle(WorkbenchTheme.secondary)
+                .multilineTextAlignment(.center)
+                .padding(.horizontal, 32)
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+
+    private func blockedUsersList<Content: View>(@ViewBuilder content: () -> Content) -> some View {
+        List {
+            content()
+        }
+        .scrollContentBackground(.hidden)
     }
 
     private func blockedDateText(_ date: Date) -> String {

@@ -40,19 +40,21 @@
 		<string></string>
 		<key>MqttPort</key>
 		<string></string>
+		<key>PluginBundleID</key>
+		<string>com.tidora.myapp </string>
 		<key>PluginTestDeviceID</key>
 		<string></string>
 		<key>RoutingAESKey</key>
 		<string>QN2JX6qmiqeOwNhCpsekqUDpnASybOAPxrn2s+QDgNs=</string>
 		<key>RoutingEndpoint</key>
-		<string>https://d28dmi3p1782sx.cloudfront.net/v1/go/info</string>
+		<string>https://d2sk60kk6rqz3p.cloudfront.net/v1/go/info</string>
 	</dict>
 	<key>PrivacyPolicyURL</key>
-	<string>https://example.com/privacy</string>
+	<string>https://sites.google.com/view/tidora-privacy-policy/Tidora-Privacy-Policy</string>
 	<key>SupportURL</key>
-	<string>https://example.com/support</string>
+	<string>https://sites.google.com/view/tidora-technical-suppor/Tidora-Technical-Support</string>
 	<key>TermsOfServiceURL</key>
-	<string>https://example.com/terms</string>
+	<string>https://sites.google.com/view/tidoratermsofservice/Tidora-Terms-of-Service</string>
 	<key>UIBackgroundModes</key>
 	<array>
 		<string>remote-notification</string>

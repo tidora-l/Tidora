@@ -64,7 +64,11 @@ final class AppletPluginService {
     // MARK: - Device / SDK info
 
     func bundleId() -> String {
-        (Bundle.main.infoDictionary?[kCFBundleIdentifierKey as String] as? String) ?? ""
+        let override = NativePluginConfig.pluginBundleID
+        if !override.isEmpty {
+            return override
+        }
+        return (Bundle.main.infoDictionary?[kCFBundleIdentifierKey as String] as? String) ?? ""
     }
 
     func deviceModel() -> String {

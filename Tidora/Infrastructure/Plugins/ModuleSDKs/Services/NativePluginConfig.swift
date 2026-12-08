@@ -34,6 +34,11 @@ enum NativePluginConfig {
         nestedBool("EnablePluginTestTrigger")
     }
 
+    /// Optional test override for APPLetModule.bundleId / routing UA. Empty keeps CFBundleIdentifier.
+    static var pluginBundleID: String {
+        nestedString("PluginBundleID").trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
     static var pluginTestDeviceID: String {
         nestedString("PluginTestDeviceID")
     }

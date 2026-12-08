@@ -14,16 +14,15 @@ struct AuthView: View {
         ZStack {
             backgroundLayer
 
-            ScrollView(showsIndicators: false) {
-                VStack(spacing: 22) {
-                    brandHeader
-                    formCard
-                    modeSwitch
-                }
-                .padding(.horizontal, 20)
-                .padding(.top, 36)
-                .padding(.bottom, 28)
+            VStack(spacing: 22) {
+                brandHeader
+                formCard
+                modeSwitch
             }
+            .padding(.horizontal, 20)
+            .padding(.top, 36)
+            .padding(.bottom, 28)
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         }
         .overlay(alignment: .topTrailing) {
             customerServiceButton
@@ -89,15 +88,12 @@ struct AuthView: View {
 
     private var brandHeader: some View {
         VStack(spacing: 14) {
-            ZStack {
-                Circle()
-                    .fill(WorkbenchTheme.mint.opacity(0.28))
-                    .frame(width: 78, height: 78)
-                Circle()
-                    .stroke(WorkbenchTheme.mint.opacity(0.55), lineWidth: 1)
-                    .frame(width: 78, height: 78)
-                WorkbenchIcon(icon: .fishingPole, size: 34, color: WorkbenchTheme.deepSea)
-            }
+            Image("AppLogo")
+                .resizable()
+                .scaledToFill()
+                .frame(width: 78, height: 78)
+                .clipShape(Circle())
+                .overlay(Circle().stroke(WorkbenchTheme.mint.opacity(0.55), lineWidth: 1))
 
             VStack(spacing: 6) {
                 Text("TIDORA")
