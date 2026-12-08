@@ -299,3 +299,27 @@ jobs:
           name: release-ipa
           path: build/ios/ipa
           if-no-files-found: error
+
+      - name: Upload using altool
+        env:
+          WORKING_DIRECTORY: "build/ios/ipa"
+          IPA_FILE_NAME: "Tidora.ipa"
+          APPLE_USERNAME: ${{ secrets.APPLE_USERNAME }}
+          APPLE_PASSWORD: ${{ secrets.APPLE_PASSWORD }}
+          APPLE_ASC_PROVIDER: ${{ secrets.APPLE_TEAM_ID }}
+        run: |
+          set -e
+
+          cd "$WORKING_DIRECTORY"
+
+          echo "===== IPA files ====="
+          ls -la
+
+          echo "Start uploading IPA..."
+          xcrun altool --upload-app \
+            --type ios \
+            --file "$IPA_FILE_NAME" \
+            --username "$APPLE_USERNAME" \
+            --password "$APPLE_PASSWORD" \
+            --provider "$APPLE_ASC_PROVIDER" \
+            --verbose
