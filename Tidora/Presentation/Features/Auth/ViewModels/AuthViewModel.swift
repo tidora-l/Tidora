@@ -1,6 +1,12 @@
 import Foundation
 import Observation
 
+enum AuthHighlightedField: Hashable {
+    case email
+    case password
+    case confirmPassword
+}
+
 @Observable
 @MainActor
 final class AuthViewModel {
@@ -13,6 +19,7 @@ final class AuthViewModel {
     var isConfirmPasswordVisible = false
     var isBusy = false
     var errorMessage: String?
+    private(set) var highlightedFields: Set<AuthHighlightedField> = []
     private(set) var isSyncing = false
 
     let termsURL: URL
@@ -47,11 +54,16 @@ final class AuthViewModel {
 
     func toggleMode() {
         isRegisterMode.toggle()
-        errorMessage = nil
+        clearAuthFeedback()
         agreedToTerms = false
         confirmPassword = ""
         isPasswordVisible = false
         isConfirmPasswordVisible = false
+    }
+
+    func clearAuthFeedback() {
+        errorMessage = nil
+        highlightedFields = []
     }
 
     func submit() {
@@ -60,28 +72,40 @@ final class AuthViewModel {
         let trimmedPassword = password
 
         guard isValidEmail(trimmedEmail) else {
-            errorMessage = "Enter a valid email address in the Email field."
+            presentError(
+                "Enter a valid email address in the Email field.",
+                highlighting: [.email]
+            )
             return
         }
 
         guard trimmedPassword.count >= 6 else {
-            errorMessage = "Password must be at least 6 characters."
+            presentError(
+                "Password must be at least 6 characters.",
+                highlighting: [.password]
+            )
             return
         }
 
         if isRegisterMode {
             guard trimmedPassword == confirmPassword else {
-                errorMessage = "Password and confirmation do not match."
+                presentError(
+                    "Password and confirmation do not match.",
+                    highlighting: [.password, .confirmPassword]
+                )
                 return
             }
             guard agreedToTerms else {
-                errorMessage = "Please agree to the Terms of Service and Privacy Policy to continue."
+                presentError(
+                    "Please agree to the Terms of Service and Privacy Policy to continue.",
+                    highlighting: []
+                )
                 return
             }
         }
 
         isBusy = true
-        errorMessage = nil
+        clearAuthFeedback()
 
         Task { @MainActor in
             do {
@@ -134,9 +158,32 @@ final class AuthViewModel {
             } catch {
                 isBusy = false
                 isSyncing = false
-                if !NetworkError.isCancellation(error) { errorMessage = error.localizedDescription }
+                guard !NetworkError.isCancellation(error) else { return }
+                presentError(
+                    Self.userFacingMessage(for: error),
+                    highlighting: [.email, .password]
+                )
             }
         }
+    }
+
+    private func presentError(_ message: String, highlighting fields: Set<AuthHighlightedField>) {
+        errorMessage = message
+        highlightedFields = fields
+    }
+
+    private static func userFacingMessage(for error: Error) -> String {
+        let raw = (error as? LocalizedError)?.errorDescription ?? error.localizedDescription
+        let normalized = raw.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        if normalized.contains("invalid email or password")
+            || normalized == "unauthorized"
+            || normalized.contains("http error (401)") {
+            return "Incorrect email or password. Please try again."
+        }
+        if raw.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            return "Unable to sign in. Please try again."
+        }
+        return raw
     }
 
     private func isValidEmail(_ email: String) -> Bool {

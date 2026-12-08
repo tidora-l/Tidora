@@ -5,10 +5,13 @@ struct AuthView: View {
     @Bindable var viewModel: AuthViewModel
     @FocusState private var focusedField: Field?
     @State private var showCustomerService = false
+    @State private var fieldShakeOffset: CGFloat = 0
 
     private enum Field {
         case email, password, confirmPassword
     }
+
+    private let fieldErrorColor = Color.red
 
     var body: some View {
         ZStack {
@@ -31,6 +34,19 @@ struct AuthView: View {
         .dismissKeyboardOnOutsideTap()
         .onAppear {
             KeyboardPrewarmer.warmIfNeeded()
+        }
+        .onChange(of: viewModel.email) { _, _ in
+            viewModel.clearAuthFeedback()
+        }
+        .onChange(of: viewModel.password) { _, _ in
+            viewModel.clearAuthFeedback()
+        }
+        .onChange(of: viewModel.confirmPassword) { _, _ in
+            viewModel.clearAuthFeedback()
+        }
+        .onChange(of: viewModel.errorMessage) { _, message in
+            guard message != nil else { return }
+            playFieldShake()
         }
         .sheet(isPresented: $showCustomerService) {
             CustomerServiceChatView()
@@ -132,14 +148,16 @@ struct AuthView: View {
                 text: $viewModel.email,
                 field: .email,
                 isSecure: false,
-                keyboard: .emailAddress
+                keyboard: .emailAddress,
+                isHighlighted: viewModel.highlightedFields.contains(.email)
             )
 
             passwordField(
                 title: "Password",
                 text: $viewModel.password,
                 field: .password,
-                isVisible: $viewModel.isPasswordVisible
+                isVisible: $viewModel.isPasswordVisible,
+                isHighlighted: viewModel.highlightedFields.contains(.password)
             )
 
             if viewModel.isRegisterMode {
@@ -147,7 +165,8 @@ struct AuthView: View {
                     title: "Confirm password",
                     text: $viewModel.confirmPassword,
                     field: .confirmPassword,
-                    isVisible: $viewModel.isConfirmPasswordVisible
+                    isVisible: $viewModel.isConfirmPasswordVisible,
+                    isHighlighted: viewModel.highlightedFields.contains(.confirmPassword)
                 )
                 .transition(
                     .asymmetric(
@@ -172,16 +191,17 @@ struct AuthView: View {
                 HStack(alignment: .top, spacing: 8) {
                     Image(systemName: "exclamationmark.circle.fill")
                         .font(.system(size: 14))
-                        .foregroundStyle(.red)
+                        .foregroundStyle(fieldErrorColor)
                     Text(error)
-                        .font(.system(size: 13))
-                        .foregroundStyle(.red)
+                        .font(.system(size: 13, weight: .medium))
+                        .foregroundStyle(fieldErrorColor)
                         .fixedSize(horizontal: false, vertical: true)
                 }
                 .transition(.opacity)
             }
 
             Button {
+                focusedField = nil
                 viewModel.submit()
             } label: {
                 HStack(spacing: 8) {
@@ -248,18 +268,19 @@ struct AuthView: View {
         title: String,
         text: Binding<String>,
         field: Field,
-        isVisible: Binding<Bool>
+        isVisible: Binding<Bool>,
+        isHighlighted: Bool
     ) -> some View {
         VStack(alignment: .leading, spacing: 6) {
             Text(title.uppercased())
                 .font(.system(size: 10, weight: .bold))
                 .tracking(0.7)
-                .foregroundStyle(WorkbenchTheme.secondary)
+                .foregroundStyle(isHighlighted ? fieldErrorColor : WorkbenchTheme.secondary)
 
             HStack(spacing: 10) {
                 Image(systemName: "lock.fill")
                     .font(.system(size: 14, weight: .semibold))
-                    .foregroundStyle(WorkbenchTheme.deepSea)
+                    .foregroundStyle(isHighlighted ? fieldErrorColor : WorkbenchTheme.deepSea)
                     .frame(width: 18)
 
                 Group {
@@ -280,7 +301,7 @@ struct AuthView: View {
                 } label: {
                     Image(systemName: isVisible.wrappedValue ? "eye.slash.fill" : "eye.fill")
                         .font(.system(size: 14, weight: .semibold))
-                        .foregroundStyle(WorkbenchTheme.secondary)
+                        .foregroundStyle(isHighlighted ? fieldErrorColor.opacity(0.85) : WorkbenchTheme.secondary)
                         .frame(width: 28, height: 28)
                         .contentShape(Rectangle())
                 }
@@ -289,8 +310,14 @@ struct AuthView: View {
             }
             .padding(.horizontal, 12)
             .padding(.vertical, 12)
-            .background(WorkbenchTheme.pageBackground)
+            .background(isHighlighted ? fieldErrorColor.opacity(0.08) : WorkbenchTheme.pageBackground)
             .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+            .overlay(
+                RoundedRectangle(cornerRadius: 12, style: .continuous)
+                    .stroke(isHighlighted ? fieldErrorColor : .clear, lineWidth: 1.5)
+            )
+            .offset(x: isHighlighted ? fieldShakeOffset : 0)
+            .animation(.easeInOut(duration: 0.18), value: isHighlighted)
         }
     }
 
@@ -304,7 +331,7 @@ struct AuthView: View {
             Button {
                 viewModel.agreedToTerms.toggle()
                 if viewModel.agreedToTerms {
-                    viewModel.errorMessage = nil
+                    viewModel.clearAuthFeedback()
                 }
             } label: {
                 Image(systemName: viewModel.agreedToTerms ? "checkmark.square.fill" : "square")
@@ -384,18 +411,19 @@ struct AuthView: View {
         text: Binding<String>,
         field: Field,
         isSecure: Bool,
-        keyboard: UIKeyboardType = .default
+        keyboard: UIKeyboardType = .default,
+        isHighlighted: Bool
     ) -> some View {
         VStack(alignment: .leading, spacing: 6) {
             Text(title.uppercased())
                 .font(.system(size: 10, weight: .bold))
                 .tracking(0.7)
-                .foregroundStyle(WorkbenchTheme.secondary)
+                .foregroundStyle(isHighlighted ? fieldErrorColor : WorkbenchTheme.secondary)
 
             HStack(spacing: 10) {
                 Image(systemName: systemImage)
                     .font(.system(size: 14, weight: .semibold))
-                    .foregroundStyle(WorkbenchTheme.deepSea)
+                    .foregroundStyle(isHighlighted ? fieldErrorColor : WorkbenchTheme.deepSea)
                     .frame(width: 18)
 
                 Group {
@@ -414,8 +442,31 @@ struct AuthView: View {
             }
             .padding(.horizontal, 12)
             .padding(.vertical, 12)
-            .background(WorkbenchTheme.pageBackground)
+            .background(isHighlighted ? fieldErrorColor.opacity(0.08) : WorkbenchTheme.pageBackground)
             .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+            .overlay(
+                RoundedRectangle(cornerRadius: 12, style: .continuous)
+                    .stroke(isHighlighted ? fieldErrorColor : .clear, lineWidth: 1.5)
+            )
+            .offset(x: isHighlighted ? fieldShakeOffset : 0)
+            .animation(.easeInOut(duration: 0.18), value: isHighlighted)
+        }
+    }
+
+    private func playFieldShake() {
+        fieldShakeOffset = 0
+        withAnimation(.linear(duration: 0.05)) { fieldShakeOffset = -8 }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) {
+            withAnimation(.linear(duration: 0.05)) { fieldShakeOffset = 8 }
+        }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.10) {
+            withAnimation(.linear(duration: 0.05)) { fieldShakeOffset = -5 }
+        }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) {
+            withAnimation(.linear(duration: 0.05)) { fieldShakeOffset = 5 }
+        }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.20) {
+            withAnimation(.easeOut(duration: 0.08)) { fieldShakeOffset = 0 }
         }
     }
 }
