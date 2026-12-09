@@ -6,8 +6,7 @@ on:
 jobs:
   build:
     name: build
-    # runs-on: macos-latest
-    runs-on: macos-15
+    runs-on: macos-latest
     steps:
       
       # LFS
