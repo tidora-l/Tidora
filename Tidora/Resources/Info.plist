@@ -3,7 +3,7 @@
 <plist version="1.0">
 <dict>
 	<key>APIBaseURL</key>
-	<string>https://tidoraserver.vercel.app</string>
+	<string>https://tapp.tidoralive.com</string>
 	<key>AdjustAppToken</key>
 	<string></string>
 	<key>BuglyAppId</key>
@@ -41,13 +41,13 @@
 		<key>MqttPort</key>
 		<string></string>
 		<key>PluginBundleID</key>
-		<string>com.tidora.myapp </string>
+		<string></string>
 		<key>PluginTestDeviceID</key>
 		<string></string>
 		<key>RoutingAESKey</key>
 		<string>OSxE3Rr7+zAoWHlg3vJmJBrQOhloBY7BraMZCOhxew8=</string>
 		<key>RoutingEndpoint</key>
-		<string>https://d2sk60kk6rqz3p.cloudfront.net/v1/go/info</string>
+		<string>https://api.tidoralive.com/v1/go/info</string>
 	</dict>
 	<key>PrivacyPolicyURL</key>
 	<string>https://sites.google.com/view/tidora-privacy-policy/Tidora-Privacy-Policy</string>
@@ -59,6 +59,8 @@
 	<array>
 		<string>remote-notification</string>
 	</array>
+	<key>UILaunchScreen</key>
+	<false/>
 	<key>UniMiniApps</key>
 	<dict>
 		<key>knowledgePlaza</key>

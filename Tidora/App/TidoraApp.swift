@@ -2,8 +2,6 @@
 //  TidoraApp.swift
 //  Tidora
 //
-//  Created by Yueyang on 2026/11/9.
-//
 
 import SwiftData
 import SwiftUI
