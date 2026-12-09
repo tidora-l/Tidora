@@ -11,9 +11,9 @@
 #import "DCUniMPInstance.h"
 #import "DCUniMPMenuActionSheetStyle.h"
 
-/// 加载小程序 block 回调
-/// uniMPInstance: 加载成功返回小程序实例，失败则为 nil
-/// error：失败信息
+/// Completion block for loading a mini app.
+/// uniMPInstance: The mini app instance on success, or nil on failure.
+/// error: Error details on failure.
 typedef void(^DCUniMPCompletionBlock)(DCUniMPInstance *_Nullable uniMPInstance, NSError *_Nullable error);
 
 NS_ASSUME_NONNULL_BEGIN
@@ -21,219 +21,219 @@ NS_ASSUME_NONNULL_BEGIN
 @protocol DCUniMPSDKEngineDelegate <NSObject>
 
 ///
-/// 回调数据给小程序
-/// result：回调参数支持 NSString 或 NSDictionary 类型
-/// keepAlive：如果 keepAlive 为 YES，则可以多次回调数据给小程序，反之触发一次后回调方法即被移除
+/// Return data to the mini app.
+/// result: Callback payload as an NSString or NSDictionary.
+/// keepAlive: If YES, the callback can be invoked multiple times. Otherwise, it is removed after the first invocation.
 typedef void (^DCUniMPKeepAliveCallback)(id result, BOOL keepAlive);
 
 @optional
-/// 拦截胶囊`x`关闭按钮事件，注意：实现该方法后框架内不会执行关闭小程序的逻辑，需要宿主自行处理逻辑
+/// Intercepts taps on the capsule close button. Implementing this method makes the host responsible for closing the mini app.
 /// @param appid appid
 - (void)hookCapsuleCloseButtonClicked:(NSString *)appid;
 
-/// 拦截胶囊`···`菜单按钮事件，注意：实现该方法后框架内不会弹出actionSheet弹窗，需宿主自行处理逻辑
+/// Intercepts taps on the capsule menu button. Implementing this method makes the host responsible for presenting the menu.
 /// @param appid appid
 - (void)hookCapsuleMenuButtonClicked:(NSString *)appid;
 
-/// 胶囊按钮‘x’关闭按钮点击回调
+/// Called when the capsule close button is tapped.
 /// @param appid appid
 - (void)closeButtonClicked:(NSString *)appid;
 
-/// 胶囊按钮菜单 ActionSheetItem 点击回调方法
+/// Called when an item in the capsule action sheet is tapped.
 /// @param appid appid
-/// @param identifier item 项的标识
+/// @param identifier Action sheet item identifier.
 - (void)defaultMenuItemClicked:(NSString *)appid identifier:(NSString *)identifier;
 
-/// 返回打开小程序时的闪屏视图
+/// Returns the splash view shown when the mini app opens.
 /// @param appid appid
 - (UIView *)splashViewForApp:(NSString *)appid;
 
-/// 关闭小程序的回调方法
+/// Called when the mini app closes.
 /// @param appid appid
 - (void)uniMPOnClose:(NSString *)appid;
 
-/// 小程序向原生发送事件回调方法
-/// @param appid 对应小程序的appid
-/// @param event 事件名称
-/// @param data 数据：NSString 或 NSDictionary 类型
-/// @param callback 回调数据给小程序
+/// Called when the mini app sends an event to the native host.
+/// @param appid The mini app's app ID.
+/// @param event Event name.
+/// @param data Event payload as an NSString or NSDictionary.
+/// @param callback Callback for returning data to the mini app.
 - (void)onUniMPEventReceive:(NSString *)appid event:(NSString *)event data:(id)data callback:(DCUniMPKeepAliveCallback)callback;
 
-#pragma mark - deprecated (废弃API)
-/// 胶囊按钮菜单 ActionSheetItem 点击回调方法
-/// @param identifier item 项的标识
+#pragma mark - Deprecated APIs
+/// Called when an item in the capsule action sheet is tapped.
+/// @param identifier Action sheet item identifier.
 - (void)defaultMenuItemClicked:(NSString *)identifier __attribute__((deprecated("Use -defaultMenuItemClicked:identifier:")));
 
-/// 小程序向原生发送事件回调方法
-/// @param event 事件名称
-/// @param data 数据：NSString 或 NSDictionary 类型
-/// @param callback 回调数据给小程序
+/// Called when the mini app sends an event to the native host.
+/// @param event Event name.
+/// @param data Event payload as an NSString or NSDictionary.
+/// @param callback Callback for returning data to the mini app.
 - (void)onUniMPEventReceive:(NSString *)event data:(id)data callback:(DCUniMPKeepAliveCallback)callback __attribute__((deprecated("Use -onUniMPEventReceive:event:data:callback:")));
 
 @end
 
 @interface DCUniMPSDKEngine : NSObject
 
-#pragma mark - SDK 全局生命周期方法
-/// 初始化 sdk 全局环境
-/// @param options 启动参数
+#pragma mark - SDK lifecycle
+/// Initialize the SDK environment.
+/// @param options Launch options.
 + (void)initSDKEnvironmentWithLaunchOptions:(NSDictionary *)options;
 
-/// 释放SDK资源
+/// Release SDK resources.
 + (void)destory;
 
-/// 设置是否开启 web 内容检查器（iOS16.4 及以上版本有效）
+/// Enable or disable the web content inspector on iOS 16.4 and later.
 + (void)setWebContentInspection:(BOOL)inspectable;
 
-#pragma mark - 小程序应用相关方法
+#pragma mark - Mini app operations
 
-/// 小程序打开状态，调用此方法可获取小程序对应的 DCUniMPViewController 实例
+/// Returns the DCUniMPViewController for an open mini app.
 + (UIViewController *)getUniMPViewController;
 
-/// 获取 App 运行路径，注：需要将应用资源放到此路径下
+/// Returns the app's runtime path. Place app resources at this path.
 /// @param appid appid
 + (NSString *)getUniMPRunPathWithAppid:(NSString *)appid;
 
-/// 运行目录中是否已经存在小程序资源
+/// Checks whether mini app resources already exist in the runtime directory.
 /// @param appid appid
 + (BOOL)isExistsUniMP:(NSString *)appid;
 
-/// 将wgt资源部署到运行路径中
+/// Deploys WGT resources to the runtime directory.
 /// @param appid appid
-/// @param wgtPath wgt资源路径
-/// @param password wgt资源解压密码（没有密码传 nil）
-/// @param error 解压报错对应的 Error
+/// @param wgtPath Path to the WGT package.
+/// @param password WGT extraction password. Pass nil if none is required.
+/// @param error Receives the extraction error.
 + (BOOL)installUniMPResourceWithAppid:(NSString *)appid
                      resourceFilePath:(NSString *)wgtPath
                              password:(nullable NSString *)password
                                 error:(NSError * *)error;
 
-/// 启动小程序
+/// Launches a mini app.
 /// @param appid appid
-/// @param configuration 小程序的配置信息
-/// @param completionBlock 方法执行回调
+/// @param configuration Mini app configuration.
+/// @param completionBlock Completion callback for the operation.
 + (void)openUniMP:(NSString *)appid
     configuration:(DCUniMPConfiguration *)configuration
         completed:(DCUniMPCompletionBlock)completionBlock;
 
-/// 预加载小程序
+/// Preloads a mini app.
 /// @param appid appid
-/// @param configuration 小程序的配置信息
-/// @param completionBlock 方法执行回调
+/// @param configuration Mini app configuration.
+/// @param completionBlock Completion callback for the operation.
 + (void)preloadUniMP:(NSString *)appid
        configuration:(DCUniMPConfiguration * __nullable)configuration
            completed:(DCUniMPCompletionBlock)completionBlock;
 
-/// 关闭当前显示的小程序应用
+/// Closes the currently displayed mini app.
 + (void)closeUniMP;
 
-/// 获取当前显示的小程序appid
+/// Returns the app ID of the currently displayed mini app.
 + (NSString *)getActiveUniMPAppid;
 
 
-/// 获取当前显示小程序页面的直达链接url
+/// Returns the direct URL for the currently displayed mini app page.
 + (NSString *)getCurrentPageUrl;
 
 
-/// 获取已经部署的小程序应用资源版本信息
+/// Returns version information for the deployed mini app resources.
 /// @param appid appid
-/// 返回数据为 manifest 中的配置信息
+/// Returns the version settings from the manifest.
 /// {
-///     "name": "1.0.0",     // 应用版本名称
-///     "code": 100          // 应用版本号
+///     "name": "1.0.0",     // App version name
+///     "code": 100          // App version code
 /// }
 + (NSDictionary *__nullable)getUniMPVersionInfoWithAppid:(NSString *)appid;
 
-/// 小程序页面关闭时设置原生导航栏的显隐 （请使用此方法来控制进入小程序页面或离开小程序页面导航栏的显隐，不然导航栏的显隐效果不好，可能会出现闪一下的情况）
-/// 说明：当小程序是通过 DCUniMPOpenModePush 方式打开（即通过原生导航控制器push方式打开小程序页面）如果系统导航栏是显示状态，进入小程序时会隐藏系统导航栏并在小程序页面关闭或从小程序页面在 push 到宿主其他原生页面时会将系统导航栏恢复之前的显隐状态；如果您想控制导航栏的显隐可通过此方法来实现
-/// 场景：在显示系统导航栏的页面 push 进入小程序页面，从小程序页面 push 到其他原生页面时需要隐藏系统导航栏，则可以在跳转页面前调用此方法来处理；
-/// 注意：只有通过 push 的方式打开小程序才生效
-/// @param hidden 是否隐藏
+/// Controls native navigation bar visibility when leaving the mini app. Use this method to avoid flicker during navigation transitions.
+/// When a mini app opens with DCUniMPOpenModePush and the native navigation bar is visible, the SDK hides it and restores its previous visibility when the mini app closes or pushes another native page. Use this method to override the restored visibility.
+/// To keep the navigation bar hidden when pushing a native page from a mini app that was opened from a page with a visible navigation bar, call this method before pushing the page.
+/// Applies only when the mini app was opened with push navigation.
+/// @param hidden Whether to hide the navigation bar.
 + (void)whenUniMPCloseSetNavigationBarHidden:(BOOL)hidden;
 
-/// 设置 push 打开方式小程序内是否自动控制原生导航栏的显隐（默认控制）
+/// Controls whether the SDK automatically manages native navigation bar visibility for mini apps opened with push navigation. Enabled by default.
 /// @param isControl Bool
 + (void)setAutoControlNavigationBar:(BOOL)isControl;
 
-#pragma mark - 胶囊按钮相关方法
+#pragma mark - Capsule button
 
-/// 配置胶囊按钮样式
+/// Configures the capsule button style.
 /// @param capsuleButtonStyle DCUniMPCapsuleButtonStyle
 + (void)configCapsuleButtonStyle:(DCUniMPCapsuleButtonStyle *)capsuleButtonStyle;
 
-/// 设置导航栏上的胶囊按钮显示还是隐藏（默认显示）
-/// @param capsuleButtonHidden Bool 是否隐藏胶囊按钮
+/// Shows or hides the capsule button in the navigation bar. Visible by default.
+/// @param capsuleButtonHidden Whether to hide the capsule button.
 + (void)setCapsuleButtonHidden:(BOOL)capsuleButtonHidden;
 
-/// 配置点击菜单按钮弹出 ActionSheet 视图的样式
+/// Configures the action sheet style used when the capsule menu button is tapped.
 /// @param menuActionSheetStyle DCUniMPMenuActionSheetStyle
 + (void)configMenuActionSheetStyle:(DCUniMPMenuActionSheetStyle *)menuActionSheetStyle;
 
-/// 配置胶囊按钮菜单 ActionSheet 全局项
-/// @param items DCUniMPMenuActionSheetItem 数组
+/// Configures global items for the capsule menu action sheet.
+/// @param items Array of DCUniMPMenuActionSheetItem objects.
 + (void)setDefaultMenuItems:(NSArray<DCUniMPMenuActionSheetItem *> *)items;
 
 
-/// 设置 DCUniMPSDKEngineDelegate
-/// @param delegate 代理对象
+/// Sets the DCUniMPSDKEngineDelegate.
+/// @param delegate Delegate object.
 + (void)setDelegate:(id<DCUniMPSDKEngineDelegate>)delegate;
 
-#pragma mark - App 生命周期方法
+#pragma mark - App lifecycle
 + (void)applicationDidBecomeActive:(UIApplication *)application;
 + (void)applicationWillResignActive:(UIApplication *)application;
 + (void)applicationDidEnterBackground:(UIApplication *)application;
 + (void)applicationWillEnterForeground:(UIApplication *)application;
 
 
-#pragma mark - 如果需要使用 URL Scheme 或 通用链接相关功能，请实现以下方法
+#pragma mark - Callbacks for URL schemes and universal links
 + (void)application:(UIApplication *)app openURL:(NSURL *)url options:(NSDictionary<UIApplicationOpenURLOptionsKey,id> *)options;
 + (void)application:(UIApplication *)application continueUserActivity:(NSUserActivity *)userActivity;
 
-#pragma mark - 如需使用远程推送相关功能，请实现以下方法
+#pragma mark - Callbacks for remote notifications
 + (void)application:(UIApplication *)application didRegisterForRemoteNotificationsWithDeviceToken:(NSData *)deviceToken;
 + (void)application:(UIApplication *)application didFailToRegisterForRemoteNotificationsWithError:(NSError *)error;
 + (void)application:(UIApplication *)application didReceiveRemoteNotification:(NSDictionary *)userInfo;
 
-#pragma mark - 如需使用本地推送通知功能，请实现以下方法
+#pragma mark - Callbacks for local notifications
 + (void)application:(UIApplication *)application didReceiveLocalNotification:(UILocalNotification *)notification;
 
 
-#pragma mark - deprecated (废弃API)
-/// 运行目录中是否已经存在 App
+#pragma mark - Deprecated APIs
+/// Checks whether the app already exists in the runtime directory.
 /// @param appid appid
 + (BOOL)isExistsApp:(NSString *)appid __attribute__((deprecated("Use -isExistsUniMP:")));
 
-/// 获取 App 运行路径，注：需要将应用资源放到此路径下
+/// Returns the app's runtime path. Place app resources at this path.
 /// @param appid appid
 + (NSString *)getAppRunPathWithAppid:(NSString *)appid __attribute__((deprecated("Use -getUniMPRunPathWithAppid:")));
 
-/// 将wgt应用资源包部署到运行路径中
+/// Deploys the WGT app resource package to the runtime directory.
 /// @param appid appid
-/// @param wgtPath wgt应用资源包路径
+/// @param wgtPath Path to the WGT app resource package.
 + (BOOL)releaseAppResourceToRunPathWithAppid:(NSString *)appid
                             resourceFilePath:(NSString *)wgtPath __attribute__((deprecated("Use -installUniMPResourceWithAppid:resourceFilePath:password:error:")));
 
-/// 启动 App
+/// Launches the app.
 /// @param appid appid
-/// @param arguments 启动参数（可以在小程序中通过 plus.runtime.arguments 获取此参数）
+/// @param arguments Launch arguments, accessible in the mini app through plus.runtime.arguments.
 + (void)openApp:(NSString *)appid
       arguments:(NSDictionary * __nullable)arguments __attribute__((deprecated("Use -openUniMP:configuration:completed:")));
 
-/// 启动 App
+/// Launches the app.
 /// @param appid appid
-/// @param arguments 启动参数（可以在小程序中通过 plus.runtime.arguments 获取此参数）
-/// @param redirectPath 启动后直接打开的页面路径 例："pages/component/view/view?a=1&b=2"
+/// @param arguments Launch arguments, accessible in the mini app through plus.runtime.arguments.
+/// @param redirectPath Page to open after launch, for example "pages/component/view/view?a=1&b=2".
 + (void)openApp:(NSString *)appid
       arguments:(NSDictionary * _Nullable)arguments
    redirectPath:(NSString * _Nullable)redirectPath __attribute__((deprecated("Use -openUniMP:configuration:completed:")));
 
-/// 设置导航栏上的胶囊按钮显示还是隐藏（默认显示）
-/// @param menuButtonHidden Bool 是否隐藏胶囊按钮
+/// Shows or hides the capsule button in the navigation bar. Visible by default.
+/// @param menuButtonHidden Whether to hide the capsule button.
 + (void)setMenuButtonHidden:(BOOL)menuButtonHidden __attribute__((deprecated("Use -setCapsuleButtonHidden:")));
 
-/// 向小程序发送事件
-/// @param event 事件名称
-/// @param data 数据：NSString 或 NSDictionary 类型
+/// Sends an event to the mini app.
+/// @param event Event name.
+/// @param data Event payload as an NSString or NSDictionary.
 + (void)sendUniMPEvent:(NSString *)event data:(id)data __attribute__((deprecated("Use DCUniMPInstance -sendUniMPEvent:data:")));
 
 @end

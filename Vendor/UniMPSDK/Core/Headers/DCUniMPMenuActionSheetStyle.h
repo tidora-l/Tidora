@@ -12,26 +12,26 @@
 NS_ASSUME_NONNULL_BEGIN
 
 @interface DCUniMPCapsuleButtonStyle : NSObject
-/// 胶囊按钮背景颜色 支持："#RRGGBB" 和 "rgba(R,G,B,A)" 格式字符串
+/// Capsule button background color. Accepts "#RRGGBB" and "rgba(R,G,B,A)" strings.
 @property (nonatomic, copy) NSString *backgroundColor;
-/// 胶囊按钮 “···｜x” 的字体颜色 支持："#RRGGBB" 和 "rgba(R,G,B,A)" 格式字符串
+/// Text color for the capsule button's menu and close controls. Accepts "#RRGGBB" and "rgba(R,G,B,A)" strings.
 @property (nonatomic, copy) NSString *textColor;
-/// 胶囊按钮按下状态背景颜色 支持："#RRGGBB" 和 "rgba(R,G,B,A)" 格式字符串
+/// Capsule button background color when pressed. Accepts "#RRGGBB" and "rgba(R,G,B,A)" strings.
 @property (nonatomic, copy) NSString *highlightColor;
-/// 胶囊按钮边框颜色 支持："#RRGGBB" 和 "rgba(R,G,B,A)" 格式字符串
+/// Capsule button border color. Accepts "#RRGGBB" and "rgba(R,G,B,A)" strings.
 @property (nonatomic, copy) NSString *borderColor;
 
 @end
 
 @interface DCUniMPMenuActionSheetStyle : NSObject
 
-/// ActionSheet 按钮字体颜色 支持："#RRGGBB" 和 "rgba(R,G,B,A)" 格式字符串。默认值黑色
+/// Action sheet button text color. Accepts "#RRGGBB" and "rgba(R,G,B,A)" strings. Defaults to black.
 @property (nonatomic, copy) NSString *textColor;
 
-/// ActionSheet 按钮文字大小 。默认值 16
+/// Action sheet button text size. Defaults to 16.
 @property (nonatomic, assign) CGFloat fontSize;
 
-/// ActionSheet 按钮文字的粗细 可取值："normal" - 标准字体； "bold" - 加粗字体。 默认值为"normal"。
+/// Action sheet button text weight. Accepts "normal" (regular) or "bold". Defaults to "normal".
 @property (nonatomic, copy) NSString *fontWeight;
 
 @end
@@ -39,16 +39,16 @@ NS_ASSUME_NONNULL_BEGIN
 
 @interface DCUniMPMenuActionSheetItem : NSObject
 
-/// 标题
+/// Title.
 @property (nonatomic, copy) NSString *title;
 
-/// item 标识（当点击 ActionSheet 对应的 item 返回此标识）
+/// Item identifier returned when the corresponding action sheet item is tapped.
 @property (nonatomic, copy) NSString *identifier;
 
 
-/// 实例化方法
-/// @param title 标题
-/// @param identifier 标识
+/// Creates an action sheet item.
+/// @param title Item title.
+/// @param identifier Item identifier.
 - (instancetype)initWithTitle:(NSString *)title identifier:(NSString *)identifier;
 
 @end

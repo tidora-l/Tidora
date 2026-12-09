@@ -3,7 +3,7 @@
 //
 //  Version: 2.6(1)
 //
-//  Copyright (c) 2017年 Tencent. All rights reserved.
+//  Copyright (c) 2017 Tencent. All rights reserved.
 //
 
 #import <Foundation/Foundation.h>
@@ -16,48 +16,48 @@ BLY_START_NONNULL
 @interface Bugly : NSObject
 
 /**
- *  初始化Bugly,使用默认BuglyConfigs
+ *  Initialize Bugly with the default configuration.
  *
- *  @param appId 注册Bugly分配的应用唯一标识
+ *  @param appId Unique app identifier assigned during Bugly registration.
  */
 + (void)startWithAppId:(NSString * BLY_NULLABLE)appId;
 
 /**
- *  使用指定配置初始化Bugly
+ *  Initialize Bugly with the specified configuration.
  *
- *  @param appId 注册Bugly分配的应用唯一标识
- *  @param config 传入配置的 BuglyConfig
+ *  @param appId Unique app identifier assigned during Bugly registration.
+ *  @param config BuglyConfig instance to use.
  */
 + (void)startWithAppId:(NSString * BLY_NULLABLE)appId
                 config:(BuglyConfig * BLY_NULLABLE)config;
 
 /**
- *  使用指定配置初始化Bugly
+ *  Initialize Bugly with the specified configuration.
  *
- *  @param appId 注册Bugly分配的应用唯一标识
- *  @param development 是否开发设备
- *  @param config 传入配置的 BuglyConfig
+ *  @param appId Unique app identifier assigned during Bugly registration.
+ *  @param development Whether this is a development device.
+ *  @param config BuglyConfig instance to use.
  */
 + (void)startWithAppId:(NSString * BLY_NULLABLE)appId
      developmentDevice:(BOOL)development
                 config:(BuglyConfig * BLY_NULLABLE)config;
 
 /**
- *  设置用户标识
+ *  Set the user identifier.
  *
- *  @param userId 用户标识
+ *  @param userId User identifier.
  */
 + (void)setUserIdentifier:(NSString *)userId;
 
 /**
- *  更新版本信息
+ *  Update the app version information.
  *
- *  @param version 应用版本信息
+ *  @param version App version information.
  */
 + (void)updateAppVersion:(NSString *)version;
 
 /**
- *  设置关键数据，随崩溃信息上报
+ *  Set key data to include in crash reports.
  *
  *  @param value KEY
  *  @param key VALUE
@@ -66,63 +66,63 @@ BLY_START_NONNULL
               forKey:(NSString *)key;
 
 /**
- *  获取USER ID
+ *  Get the user ID.
  *
  *  @return USER ID
  */
 + (NSString *)buglyUserIdentifier;
 
 /**
- *  获取关键数据
+ *  Get key data.
  *
- *  @return 关键数据
+ *  @return Key data.
  */
 + (NSDictionary * BLY_NULLABLE)allUserValues;
 
 /**
- *  设置标签
+ *  Set the tag.
  *
- *  @param tag 标签ID，可在网站生成
+ *  @param tag Tag ID, which can be created on the website.
  */
 + (void)setTag:(NSUInteger)tag;
 
 /**
- *  获取当前设置标签
+ *  Get the currently configured tag.
  *
- *  @return 当前标签ID
+ *  @return Current tag ID.
  */
 + (NSUInteger)currentTag;
 
 /**
- *  获取设备ID
+ *  Get the device ID.
  *
- *  @return 设备ID
+ *  @return Device ID.
  */
 + (NSString *)buglyDeviceId;
 
 /**
- *  上报自定义Objective-C异常
+ *  Report a custom Objective-C exception.
  *
- *  @param exception 异常信息
+ *  @param exception Exception information.
  */
 + (void)reportException:(NSException *)exception;
 
 /**
- *  上报错误
+ *  Report an error.
  *
- *  @param error 错误信息
+ *  @param error Error information.
  */
 + (void)reportError:(NSError *)error;
 
 /**
- *    @brief 上报自定义错误
+ *    @brief Report a custom error.
  *
- *    @param category    类型(Cocoa=3,CSharp=4,JS=5,Lua=6)
- *    @param aName       名称
- *    @param aReason     错误原因
- *    @param aStackArray 堆栈
- *    @param info        附加数据
- *    @param terminate   上报后是否退出应用进程
+ *    @param category    Category (Cocoa=3, CSharp=4, JS=5, Lua=6).
+ *    @param aName       Error name.
+ *    @param aReason     Error reason.
+ *    @param aStackArray Stack trace.
+ *    @param info        Additional data.
+ *    @param terminate   Whether to terminate the app process after reporting.
  */
 + (void)reportExceptionWithCategory:(NSUInteger)category
                                name:(NSString *)aName
@@ -132,29 +132,29 @@ BLY_START_NONNULL
                        terminateApp:(BOOL)terminate;
 
 /**
- *  SDK 版本信息
+ *  SDK version information.
  *
- *  @return SDK版本号
+ *  @return SDK version number.
  */
 + (NSString *)sdkVersion;
 
 /**
- *  APP 版本信息
+ *  App version information.
  *
- *  @return SDK版本号
+ *  @return SDK version number.
  */
 + (NSString *)appVersion;
 
 /**
- *  App 是否发生了连续闪退
- *  如果 启动SDK 且 5秒内 闪退，且次数达到 3次 则判定为连续闪退
+ *  Checks whether the app has crashed repeatedly at startup.
+ *  Three crashes within five seconds of starting the SDK count as repeated startup crashes.
  *
- *  @return 是否连续闪退
+ *  @return Whether repeated startup crashes were detected.
  */
 + (BOOL)isAppCrashedOnStartUpExceedTheLimit;
 
 /**
- *  关闭bugly监控
+ *  Disable Bugly monitoring.
  */
 + (void)closeCrashReport;
 

@@ -14,7 +14,7 @@ NS_ASSUME_NONNULL_BEGIN
 
 
 /**
- 交换原方法，在options中添加一些自定义参数
+ Swizzles the original method to add custom parameters to options.
  */
 - (void)_dc_renderWithURL:(NSURL *)url options:(NSDictionary *)options data:(id)data;
 - (void)_dc_renderView:(id)source options:(NSDictionary *)options data:(id)data;

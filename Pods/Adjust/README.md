@@ -3,8 +3,8 @@
 This is the [Adjust](https://adjust.com)™  SDK for iOS. Documentation is available on our help center in the following languages:
 
 * [English][en-helpcenter]
-* [中文][zh-helpcenter]
-* [日本語][ja-helpcenter]
+* [Chinese][zh-helpcenter]
+* [Japanese][ja-helpcenter]
 * [한국어][ko-helpcenter]
 
 ## License

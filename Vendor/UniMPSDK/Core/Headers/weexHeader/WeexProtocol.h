@@ -3,7 +3,7 @@
 //  libPDRCore
 //
 //  Created by DCloud on 2018/6/7.
-//  Copyright © 2018年 DCloud. All rights reserved.
+//  Copyright © 2018 DCloud. All rights reserved.
 //
 
 #import <Foundation/Foundation.h>

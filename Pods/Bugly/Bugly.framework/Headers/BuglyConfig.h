@@ -2,7 +2,7 @@
 //  BuglyConfig.h
 //  Bugly
 //
-//  Copyright (c) 2016年 Tencent. All rights reserved.
+//  Copyright (c) 2016 Tencent. All rights reserved.
 //
 
 #pragma once
@@ -31,29 +31,29 @@ BLY_START_NONNULL
 
 @optional
 /**
- *  发生异常时回调
+ *  Called when an exception occurs.
  *
- *  @param exception 异常信息
+ *  @param exception Exception information.
  *
- *  @return 返回需上报记录，随异常上报一起上报
+ *  @return Additional data to include in the exception report.
  */
 - (NSString * BLY_NULLABLE)attachmentForException:(NSException * BLY_NULLABLE)exception;
 
 /**
- *  发生sigkill时回调
+ *  Called when a SIGKILL occurs.
  *
- *  @param exception 异常信息
+ *  @param exception Exception information.
  *
- *  @return 返回需上报记录，随sigkill异常上报一起上报，返回值由app开发者决定
+ *  @return App-defined data to include in the SIGKILL report.
  */
 - (NSString * BLY_NULLABLE)attachmentForSigkill;
 
 /**
- *  策略激活时回调
+ *  Called when a strategy is activated.
  *
  *  @param tacticInfo
  *
- *  @return app是否弹框展示
+ *  @return Whether the app should show a dialog.
  */
 - (BOOL) h5AlertForTactic:(NSDictionary *)tacticInfo;
 
@@ -62,52 +62,52 @@ BLY_START_NONNULL
 @interface BuglyConfig : NSObject
 
 /**
- *  SDK Debug信息开关, 默认关闭
+ *  Enable SDK debug output. Disabled by default.
  */
 @property (nonatomic, assign) BOOL debugMode;
 
 /**
- *  设置自定义渠道标识
+ *  Set a custom channel identifier.
  */
 @property (nonatomic, copy) NSString *channel;
 
 /**
- *  设置自定义版本号
+ *  Set a custom version number.
  */
 @property (nonatomic, copy) NSString *version;
 
 /**
- *  设置自定义设备唯一标识
+ *  Set a custom unique device identifier.
  */
 @property (nonatomic, copy) NSString *deviceIdentifier;
 
 /**
- *  卡顿监控开关，默认关闭
+ *  Enable stall monitoring. Disabled by default.
  */
 @property (nonatomic) BOOL blockMonitorEnable;
 
 /**
- *  卡顿监控判断间隔，单位为秒
+ *  Stall detection interval in seconds.
  */
 @property (nonatomic) NSTimeInterval blockMonitorTimeout;
 
 /**
- *  设置 App Groups Id (如有使用 Bugly iOS Extension SDK，请设置该值)
+ *  Set the App Group ID when using the Bugly iOS Extension SDK.
  */
 @property (nonatomic, copy) NSString *applicationGroupIdentifier;
 
 /**
- *  进程内还原开关，默认开启
+ *  Enable in-process recovery. Enabled by default.
  */
 @property (nonatomic) BOOL symbolicateInProcessEnable;
 
 /**
- *  非正常退出事件记录开关，默认关闭
+ *  Record abnormal exit events. Disabled by default.
  */
 @property (nonatomic) BOOL unexpectedTerminatingDetectionEnable;
 
 /**
- *  页面信息记录开关，默认开启
+ *  Record page information. Enabled by default.
  */
 @property (nonatomic) BOOL viewControllerTrackingEnable;
 
@@ -117,31 +117,31 @@ BLY_START_NONNULL
 @property (nonatomic, assign) id<BuglyDelegate> delegate;
 
 /**
- * 控制自定义日志上报，默认值为BuglyLogLevelSilent，即关闭日志记录功能。
- * 如果设置为BuglyLogLevelWarn，则在崩溃时会上报Warn、Error接口打印的日志
+ * Controls custom log reporting. Defaults to BuglyLogLevelSilent, which disables logging.
+ * With BuglyLogLevelWarn, crash reports include logs emitted by the Warn and Error APIs.
  */
 @property (nonatomic, assign) BuglyLogLevel reportLogLevel;
 
 /**
- *  崩溃数据过滤器，如果崩溃堆栈的模块名包含过滤器中设置的关键字，则崩溃数据不会进行上报
- *  例如，过滤崩溃堆栈中包含搜狗输入法的数据，可以添加过滤器关键字SogouInputIPhone.dylib等
+ *  Crash data filter. Reports are suppressed if a module name in the crash stack contains a configured keyword.
+ *  For example, add SogouInputIPhone.dylib to filter crash stacks containing the Sogou input method.
  */
 @property (nonatomic, copy) NSArray *excludeModuleFilter;
 
 /**
- * 控制台日志上报开关，默认开启
+ * Enable console log reporting. Enabled by default.
  */
 @property (nonatomic, assign) BOOL consolelogEnable;
 
 /**
- * 崩溃退出超时，如果监听到崩溃后，App一直没有退出，则到达超时时间后会自动abort进程退出
- * 默认值 5s， 单位 秒
- * 当赋值为0时，则不会自动abort进程退出
+ * Crash exit timeout. If the app is still running when the timeout expires, Bugly aborts the process.
+ * Defaults to 5 seconds.
+ * Set to 0 to disable automatic abort.
  */
 @property (nonatomic, assign) NSUInteger crashAbortTimeout;
 
 /**
- *  设置自定义联网、crash上报域名
+ *  Set a custom domain for network requests and crash reporting.
  */
 @property (nonatomic, copy) NSString *crashServerUrl;
 

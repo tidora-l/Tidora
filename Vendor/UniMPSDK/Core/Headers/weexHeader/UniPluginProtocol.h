@@ -3,11 +3,11 @@
 //  libWeex
 //
 //  Created by 4Ndf on 2018/11/30.
-//  Copyright © 2018年 DCloud. All rights reserved.
+//  Copyright © 2018 DCloud. All rights reserved.
 //
 #import <UIKit/UIApplication.h>
 @protocol UniPluginProtocol <NSObject>
-//@required // 必须实现的方法
+//@required // Methods that must be implemented.
 -(void)onCreateUniPlugin;
 
 - (BOOL)application:(UIApplication *_Nullable)application didFinishLaunchingWithOptions:(NSDictionary *_Nullable)launchOptions;

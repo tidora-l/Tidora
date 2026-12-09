@@ -9,33 +9,33 @@
 #import <Foundation/Foundation.h>
 #import "DCUniMPConfiguration.h"
 
-/// 方法执行回调block
-/// @param success 是否执行成功
-/// @param error 失败信息
+/// Completion block for the operation.
+/// @param success Whether the operation succeeded.
+/// @param error Error details on failure.
 typedef void(^DCUniMPResultBlock)(BOOL success, NSError *_Nullable error);
 
 NS_ASSUME_NONNULL_BEGIN
 
 @interface DCUniMPInstance : NSObject
 
-@property (nonatomic, copy, readonly) NSString *appid; /**< 小程序的 appid */
-@property (nonatomic, strong) DCUniMPConfiguration *configuration; /**< 小程序应用的配置信息 */
+@property (nonatomic, copy, readonly) NSString *appid; /**< The mini app's app ID. */
+@property (nonatomic, strong) DCUniMPConfiguration *configuration; /**< The mini app configuration. */
 
-/// 将小程序显示到前台
-/// @param completion 方法执行回调
+/// Bring the mini app to the foreground.
+/// @param completion Completion callback for the operation.
 - (void)showWithCompletion:(DCUniMPResultBlock)completion;
 
-/// 将小程序隐藏到后台
-/// @param completion 方法执行回调
+/// Move the mini app to the background.
+/// @param completion Completion callback for the operation.
 - (void)hideWithCompletion:(DCUniMPResultBlock)completion;
 
-/// 关闭小程序
-/// @param completion 方法执行回调
+/// Close the mini app.
+/// @param completion Completion callback for the operation.
 - (void)closeWithCompletion:(DCUniMPResultBlock)completion;
 
-/// 向小程序发送事件
-/// @param event 事件名称
-/// @param data 数据：NSString 或 NSDictionary 类型
+/// Send an event to the mini app.
+/// @param event Event name.
+/// @param data Event payload as an NSString or NSDictionary.
 - (void)sendUniMPEvent:(NSString *)event data:(id __nullable)data;
 
 @end

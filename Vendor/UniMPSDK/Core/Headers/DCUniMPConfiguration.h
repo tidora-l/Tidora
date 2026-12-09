@@ -10,29 +10,29 @@
 
 NS_ASSUME_NONNULL_BEGIN
 
-/// 打开小程序页面的方式
+/// How to open a mini app page.
 typedef NS_ENUM(NSUInteger,DCUniMPOpenMode) {
-    /// 获取宿主当前显示的 ViewController 调用 presentViewController:animated:completion: 方法打开小程序页面对应的 DCUniMPViewController
+    /// Present the mini app’s DCUniMPViewController from the host’s visible view controller using presentViewController:animated:completion:.
     DCUniMPOpenModePresent,
-    /// 获取宿主当前显示的 ViewController 对应的 navigationController 调用 pushViewController:animated: 方法打开小程序页面对应的 DCUniMPViewController，注意：如果 navigationController 不存在则使用 DCUniMPOpenModePresent 的方式打开
+    /// Push the mini app’s DCUniMPViewController onto the visible host view controller’s navigation controller using pushViewController:animated:. If there is no navigation controller, use DCUniMPOpenModePresent.
     DCUniMPOpenModePush
 };
 
 @interface DCUniMPConfiguration : NSObject
 
-@property (nonatomic, strong, nullable) id extraData; /**< 需要传递给目标小程序的数据 默认：nil 支持 NSString 或 NSDictionary 类型*/
-@property (nonatomic, copy, nullable) NSString *fromAppid; /**< 小程序打开小程序时传来源小程序的appid */
-@property (nonatomic, copy, nullable) NSString *path;  /**< 打开的页面路径，如果为空则打开首页。path 中 ? 后面的部分会成为 query 例："pages/component/view/view?a=1&b=2" 默认：nil*/
-@property (nonatomic, assign) NSInteger scene; /**< 启动小程序的场景值 需要宿主自定义 */
-@property (nonatomic, assign) BOOL enableBackground;    /**< 是否开启后台运行（退出小程序时隐藏到后台不销毁小程序应用） 默认：NO*/
-@property (nonatomic, assign) BOOL showAnimated;    /**< 是否开启 show 小程序时的动画效果 默认：YES */
-@property (nonatomic, assign) BOOL hideAnimated;    /**< 是否开启 hide 时的动画效果 默认：YES*/
-@property (nonatomic, assign) DCUniMPOpenMode openMode;  /**< 打开小程序的方式 默认： DCUniMPOpenModePresent*/
-@property(nonatomic, assign) BOOL enableGestureClose;   /**< 是否开启手势关闭小程序 默认：NO */
+@property (nonatomic, strong, nullable) id extraData; /**< Data passed to the target mini app. Accepts NSString or NSDictionary. Defaults to nil.*/
+@property (nonatomic, copy, nullable) NSString *fromAppid; /**< App ID of the source mini app when it opens another mini app. */
+@property (nonatomic, copy, nullable) NSString *path;  /**< Page path. An empty path opens the home page. The part after ? is the query string, for example "pages/component/view/view?a=1&b=2". Defaults to nil.*/
+@property (nonatomic, assign) NSInteger scene; /**< Host-defined launch scene value for the mini app. */
+@property (nonatomic, assign) BOOL enableBackground;    /**< Whether to keep the mini app running in the background when the user exits it. Defaults to NO.*/
+@property (nonatomic, assign) BOOL showAnimated;    /**< Whether to animate showing the mini app. Defaults to YES. */
+@property (nonatomic, assign) BOOL hideAnimated;    /**< Whether to animate hiding the mini app. Defaults to YES.*/
+@property (nonatomic, assign) DCUniMPOpenMode openMode;  /**< How to open the mini app. Defaults to DCUniMPOpenModePresent.*/
+@property(nonatomic, assign) BOOL enableGestureClose;   /**< Whether to allow closing the mini app with a gesture. Defaults to NO. */
 
 
-@property (nonatomic, strong, nullable) NSDictionary *arguments __attribute__((deprecated("即将废弃，使用 extraData 代替")));
-@property (nonatomic, copy, nullable) NSString *redirectPath __attribute__((deprecated("即将废弃，使用 path 代替")));
+@property (nonatomic, strong, nullable) NSDictionary *arguments __attribute__((deprecated("Scheduled for deprecation. Use extraData instead.")));
+@property (nonatomic, copy, nullable) NSString *redirectPath __attribute__((deprecated("Scheduled for deprecation. Use path instead.")));
 
 @end
 

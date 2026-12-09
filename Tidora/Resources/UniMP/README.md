@@ -9,7 +9,7 @@ AppID in uni-app `manifest.json`: `__UNI__F8E01B8`
 1. Open `4 Tidora-Uni-app/fishing-knowledge` in **HBuilderX 5.24.2026081301** only
    (installed as `/Applications/HBuilderX-5.24.app` — matches UniMP iOS SDK 5.24).
    Do **not** pack with HBuilderX 5.34; it triggers the version-mismatch dialog.
-2. Menu: **发行 → App-制作应用 wgt 包**
+2. Menu: **Publish → App - Build WGT Package**
 3. From the Tidora repo root run:
    ```bash
    bash "4 Tidora-Uni-app/pack-dockside-wgt.sh"

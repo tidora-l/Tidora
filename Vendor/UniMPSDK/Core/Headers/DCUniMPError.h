@@ -13,29 +13,29 @@ NS_ASSUME_NONNULL_BEGIN
 static NSString * const DCUniMPErrorDomain = @"DCUniMPErrorDomain";
 
 typedef NS_ENUM(NSInteger,DCUniMPErrorCode) {
-    /// 未知错误
+    /// Unknown error.
     DCUniMPErrorUnknown = -999,
-    /// 无效的参数
+    /// Invalid arguments.
     DCUniMPErrorInvalidArgument = -1,
-    /// 无权限
+    /// Permission denied.
     DCUniMPErrorNotPermission = -2,
-    /// 宿主未监听消息
+    /// The host has no message listener.
     DCUniMPErrorHostNotListen = -3,
-    /// 应用资源不存在
+    /// App resources are missing.
     DCUniMPErrorUniMPResourcesDoesNotExist = -1001,
-    /// 非v3编译模式
+    /// The app was not built in v3 mode.
     DCUniMPErrorNotCompiledByV3Mode = -1002,
-    /// 应用资源安装（解压）失败
+    /// Failed to install (extract) app resources.
     DCUniMPErrorUniMPResourcesInstallError = -1003,
-    /// 重复调用
+    /// Duplicate call.
     DCUniMPErrorRepeatedBehavior = -2001,
-    /// 小程序未运行
+    /// The mini app is not running.
     DCUniMPErrorUniMPNotRunning = -3001,
-    /// 已存在运行的小程序
+    /// A mini app is already running.
     DCUniMPErrorExistOtherUniMPRunning = -3002,
-    /// 打开小程序的数量已达到上限
+    /// The maximum number of open mini apps has been reached.
     DCUniMPErrorAppCountLimit = -3003,
-    /// 已经存在打开的相同的小程序
+    /// An instance of the same mini app is already open.
     DCUniMPErrorExistSameUniMPRunning = - 3004
 };
 NS_ASSUME_NONNULL_END

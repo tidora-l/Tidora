@@ -2,7 +2,7 @@
 //  BuglyLog.h
 //  Bugly
 //
-//  Copyright (c) 2017年 Tencent. All rights reserved.
+//  Copyright (c) 2017 Tencent. All rights reserved.
 //
 
 #import <Foundation/Foundation.h>
@@ -35,43 +35,43 @@ OBJC_EXTERN void BLYLogv(BuglyLogLevel level, NSString *format, va_list args) NS
 @interface BuglyLog : NSObject
 
 /**
- *    @brief  初始化日志模块
+ *    @brief  Initialize the logging module.
  *
- *    @param level 设置默认日志级别，默认BLYLogLevelSilent
+ *    @param level Default log level. Defaults to BLYLogLevelSilent.
  *
- *    @param printConsole 是否打印到控制台，默认NO
+ *    @param printConsole Whether to log to the console. Defaults to NO.
  */
 + (void)initLogger:(BuglyLogLevel) level consolePrint:(BOOL)printConsole;
 
 /**
- *    @brief 打印BLYLogLevelInfo日志
+ *    @brief Log a message at BLYLogLevelInfo.
  *
- *    @param format   日志内容 总日志大小限制为：字符串长度30k，条数200
+ *    @param format   Log content. The log buffer is limited to 30K characters and 200 entries.
  */
 + (void)log:(NSString *)format, ... NS_FORMAT_FUNCTION(1, 2);
 
 /**
- *    @brief  打印日志
+ *    @brief  Log a message.
  *
- *    @param level 日志级别
- *    @param message   日志内容 总日志大小限制为：字符串长度30k，条数200
+ *    @param level Log level.
+ *    @param message   Log content. The log buffer is limited to 30K characters and 200 entries.
  */
 + (void)level:(BuglyLogLevel) level logs:(NSString *)message;
 
 /**
- *    @brief  打印日志
+ *    @brief  Log a message.
  *
- *    @param level 日志级别
- *    @param format   日志内容 总日志大小限制为：字符串长度30k，条数200
+ *    @param level Log level.
+ *    @param format   Log content. The log buffer is limited to 30K characters and 200 entries.
  */
 + (void)level:(BuglyLogLevel) level log:(NSString *)format, ... NS_FORMAT_FUNCTION(2, 3);
 
 /**
- *    @brief  打印日志
+ *    @brief  Log a message.
  *
- *    @param level  日志级别
- *    @param tag    日志模块分类
- *    @param format   日志内容 总日志大小限制为：字符串长度30k，条数200
+ *    @param level  Log level.
+ *    @param tag    Log category.
+ *    @param format   Log content. The log buffer is limited to 30K characters and 200 entries.
  */
 + (void)level:(BuglyLogLevel) level tag:(NSString *) tag log:(NSString *)format, ... NS_FORMAT_FUNCTION(3, 4);
 

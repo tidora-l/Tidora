@@ -3,7 +3,7 @@
 //  libcomMasonry
 //
 //  Created by 4Ndf on 2019/4/15.
-//  Copyright © 2019年 Dcloud. All rights reserved.
+//  Copyright © 2019 Dcloud. All rights reserved.
 //
 
 #import <UIKit/UIKit.h>
