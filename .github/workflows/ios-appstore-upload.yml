@@ -6,7 +6,7 @@ on:
 jobs:
   build:
     name: build
-    runs-on: macos-latest
+    runs-on: macos-26
     steps:
       
       # LFS
@@ -42,29 +42,12 @@ jobs:
 
       - name: Set up Xcode
         run: |
-          set -e
-
-          echo "===== Available Xcode versions ====="
-          ls -la /Applications | grep Xcode || true
-
-          if [ -d "/Applications/Xcode_26.1.1.app" ]; then
-            sudo xcode-select -s /Applications/Xcode_26.1.1.app
-          elif [ -d "/Applications/Xcode_26.1.app" ]; then
-            sudo xcode-select -s /Applications/Xcode_26.1.app
-          else
-            sudo xcode-select -s /Applications/Xcode.app
-          fi
-
-          echo "===== Selected Xcode ====="
-          xcodebuild -version
-          xcode-select -p
-
-      - name: Install iOS 26.1 platform
-        run: |
           set -euo pipefail
-          sudo xcodebuild -runFirstLaunch
-          xcodebuild -downloadPlatform iOS -buildVersion 26.1
+          sudo xcode-select --switch /Applications/Xcode_26.2.app/Contents/Developer
+          xcodebuild -version
+          xcrun --sdk iphoneos --show-sdk-version
           xcrun simctl list runtimes
+
 
       - name: Import Certificate
         run: |
