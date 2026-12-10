@@ -6,7 +6,7 @@ on:
 jobs:
   build:
     name: build
-    runs-on: macos-26
+    runs-on: macos-latest
     steps:
       
       # LFS
@@ -58,6 +58,13 @@ jobs:
           echo "===== Selected Xcode ====="
           xcodebuild -version
           xcode-select -p
+
+      - name: Install iOS 26.1 platform
+        run: |
+          set -euo pipefail
+          sudo xcodebuild -runFirstLaunch
+          xcodebuild -downloadPlatform iOS -buildVersion 26.1
+          xcrun simctl list runtimes
 
       - name: Import Certificate
         run: |
