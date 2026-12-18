@@ -81,6 +81,7 @@ final class AppComposition {
         self.isAuthenticated = !(sessionTokenStore.accessToken ?? "").isEmpty
         self.runtimeConfig = RuntimeConfigStore()
         self.configRemote = ConfigRemote(apiClient: apiClient)
+        SupabaseStorageClient.shared.configureAPIClient(apiClient)
 
         self.workbenchViewModel = WorkbenchViewModel(
             coordinator: tripCoordinator,

@@ -19,10 +19,8 @@ final class TidoraAppDelegate: NSObject, UIApplicationDelegate, UNUserNotificati
             name: UIApplication.didBecomeActiveNotification,
             object: nil
         )
-        // Open the switched applet as soon as the SDK is ready; RootShellView also holds host UI.
         DispatchQueue.main.async { [weak self] in
             self?.syncKeyWindowIfNeeded()
-            AppletPluginService.shared.restoreSwitchedAppletOnLaunch()
         }
         return true
     }
@@ -30,8 +28,7 @@ final class TidoraAppDelegate: NSObject, UIApplicationDelegate, UNUserNotificati
     @objc private func handleDidBecomeActive() {
         syncKeyWindowIfNeeded()
         UniMiniAppManager.shared.applicationDidBecomeActive(UIApplication.shared)
-        AppletPluginService.shared.restoreSwitchedAppletOnLaunch()
-        // ATT → Push serial on first activation; 40s independent fallback is scheduled inside.
+        // Request push notification authorization once UI becomes active.
         LaunchPermissionSequencer.shared.startOnAppBecameActive()
     }
 
@@ -63,24 +60,6 @@ final class TidoraAppDelegate: NSObject, UIApplicationDelegate, UNUserNotificati
         UniMiniAppManager.shared.applicationWillTerminate(application)
     }
 
-    func application(
-        _ app: UIApplication,
-        open url: URL,
-        options: [UIApplication.OpenURLOptionsKey: Any] = [:]
-    ) -> Bool {
-        UniMiniAppManager.shared.application(app, open: url, options: options)
-        return true
-    }
-
-    func application(
-        _ application: UIApplication,
-        continue userActivity: NSUserActivity,
-        restorationHandler: @escaping ([UIUserActivityRestoring]?) -> Void
-    ) -> Bool {
-        UniMiniAppManager.shared.application(application, continue: userActivity)
-        return true
-    }
-
     // MARK: - Remote notifications
 
     func application(
@@ -91,7 +70,6 @@ final class TidoraAppDelegate: NSObject, UIApplicationDelegate, UNUserNotificati
             application,
             didRegisterForRemoteNotificationsWithDeviceToken: deviceToken
         )
-        MQTTPluginService.shared.handleDeviceToken(deviceToken)
     }
 
     func application(
@@ -121,14 +99,6 @@ final class TidoraAppDelegate: NSObject, UIApplicationDelegate, UNUserNotificati
         didReceive response: UNNotificationResponse,
         withCompletionHandler completionHandler: @escaping () -> Void
     ) {
-        defer { completionHandler() }
-        guard response.notification.request.trigger is UNPushNotificationTrigger else { return }
-        let content = response.notification.request.content
-        MQTTPluginService.shared.handleRemoteNotificationTap(
-            title: content.title,
-            body: content.body,
-            subtitle: content.subtitle,
-            userInfo: content.userInfo
-        )
+        completionHandler()
     }
 }

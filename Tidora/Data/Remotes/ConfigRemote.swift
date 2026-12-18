@@ -2,6 +2,9 @@ import Foundation
 
 struct PublicConfigDTO: Decodable, Equatable {
     var aiEnabled: Bool?
+    var storageConfigured: Bool?
+    var storagePublicBaseUrl: String?
+    var storageBucket: String?
     var supabaseUrl: String?
     var supabaseAnonKey: String?
     var supabaseBucket: String?

@@ -165,7 +165,7 @@ nonisolated enum AppLogger {
         prettyJSONBodyForLog(data)
     }
 
-    /// Shared with LogPluginService for UniMP body dumps.
+    /// Formats JSON request/response bodies for debug logging.
     static func prettyJSONBodyForLog(_ data: Data) -> String {
         if let object = try? JSONSerialization.jsonObject(with: data),
            let pretty = try? JSONSerialization.data(withJSONObject: object, options: [.prettyPrinted, .sortedKeys]),

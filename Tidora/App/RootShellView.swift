@@ -8,13 +8,7 @@ struct RootShellView: View {
 
     var body: some View {
         Group {
-            // After a package switch, keep Auth / tabs off-screen so relaunch never flashes host UI.
-            if AppletPluginService.shared.shouldHoldHostUIForSwitchedApplet {
-                PageLoadingView(
-                    style: .fullscreen,
-                    message: "Opening…"
-                )
-            } else if composition.isAuthenticated {
+            if composition.isAuthenticated {
                 ZStack {
                     mainTabs
                         .opacity(composition.isResolvingLaunchDestination ? 0 : 1)
@@ -49,9 +43,8 @@ struct RootShellView: View {
             }
         }
         .onAppear {
-            // First visible frame — safest moment for the ATT dialog on a fresh install.
+            // First visible frame — trigger push notification permission check if needed.
             LaunchPermissionSequencer.shared.startOnAppBecameActive()
-            AppletPluginService.shared.restoreSwitchedAppletOnLaunch()
             composition.anglerViewModel.onOpenWorkbench = {
                 selectedTab = 0
             }

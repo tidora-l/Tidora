@@ -32,6 +32,8 @@ final class UniMiniAppManager: NSObject, DCUniMPSDKEngineDelegate {
     private(set) var isSDKInitialized = false
     private var activeInstance: DCUniMPInstance?
     private var activeAppID: String?
+    /// Tracks appIDs verified against the bundled read-only WGT during this process lifetime.
+    private var verifiedInProcessAppIDs: Set<String> = []
     /// Restored after UniMP closes. Used to force English SDK system dialogs.
     private var previousAppleLanguages: [Any]?
 
@@ -49,9 +51,6 @@ final class UniMiniAppManager: NSObject, DCUniMPSDKEngineDelegate {
         #endif
         DCUniMPSDKEngine.initSDKEnvironment(launchOptions: options as! [AnyHashable: Any])
         DCUniMPSDKEngine.setDelegate(self)
-        UniNativePluginRegistry.registerAll()
-        CrashCollector.installHandlers()
-        AppLifecycleListener.shared.startListening()
         ensureCapsuleChromeVisible()
         isSDKInitialized = true
         AppLogger.info("UniMP SDK \(UniMiniAppConfig.sdkVersion) initialized (HBuilderX \(UniMiniAppConfig.hbuilderChangelogID))")
@@ -90,14 +89,7 @@ final class UniMiniAppManager: NSObject, DCUniMPSDKEngineDelegate {
         isSDKInitialized = false
         activeInstance = nil
         activeAppID = nil
-    }
-
-    func application(_ app: UIApplication, open url: URL, options: [UIApplication.OpenURLOptionsKey: Any]) {
-        DCUniMPSDKEngine.application(app, open: url, options: options)
-    }
-
-    func application(_ application: UIApplication, continue userActivity: NSUserActivity) {
-        DCUniMPSDKEngine.application(application, continue: userActivity)
+        verifiedInProcessAppIDs.removeAll()
     }
 
     func application(
@@ -156,8 +148,12 @@ final class UniMiniAppManager: NSObject, DCUniMPSDKEngineDelegate {
         let exists = DCUniMPSDKEngine.isExistsUniMP(appID)
         let stored = UniMiniAppConfig.storedInstalledVersion(for: appID)
         let storedFingerprint = UniMiniAppConfig.storedInstalledFingerprint(for: appID)
+        let verifiedThisProcess = verifiedInProcessAppIDs.contains(appID)
+        // Always reinstall from the signed app bundle once per cold process launch so
+        // sandbox contents always match Bundle.main.
         let needsInstall =
-            !exists
+            !verifiedThisProcess
+            || !exists
             || stored != descriptor.resourceVersion
             || storedFingerprint != fingerprint
 
@@ -171,6 +167,7 @@ final class UniMiniAppManager: NSObject, DCUniMPSDKEngineDelegate {
             } catch {
                 throw UniMiniAppError.installFailed(message: error.localizedDescription)
             }
+            verifiedInProcessAppIDs.insert(appID)
             UniMiniAppConfig.setStoredInstalledVersion(descriptor.resourceVersion, for: appID)
             UniMiniAppConfig.setStoredInstalledFingerprint(fingerprint, for: appID)
             AppLogger.info(
@@ -228,28 +225,6 @@ final class UniMiniAppManager: NSObject, DCUniMPSDKEngineDelegate {
                     self?.restoreLocalizationAfterUniMP()
                     let message = error?.localizedDescription ?? "unknown open error"
                     completion?(.failure(.openFailed(message: message)))
-                }
-            }
-        }
-    }
-
-    /// Opens an already-installed UniMP by appid with a caller-built configuration (APPLetModule flows).
-    func openInstalled(
-        appID: String,
-        configuration: DCUniMPConfiguration,
-        completion: ((Bool) -> Void)? = nil
-    ) {
-        preferEnglishLocalizationForUniMP()
-        DCUniMPSDKEngine.openUniMP(appID, configuration: configuration) { [weak self] instance, error in
-            DispatchQueue.main.async {
-                if let instance {
-                    self?.activeInstance = instance
-                    self?.activeAppID = appID
-                    completion?(true)
-                } else {
-                    self?.restoreLocalizationAfterUniMP()
-                    AppLogger.info("Failed to open UniMP \(appID): \(error?.localizedDescription ?? "unknown open error")")
-                    completion?(false)
                 }
             }
         }
@@ -381,7 +356,6 @@ final class UniMiniAppManager: NSObject, DCUniMPSDKEngineDelegate {
         }
         restoreLocalizationAfterUniMP()
         AppLogger.info("UniMP closed: \(appid)")
-        AppletPluginService.shared.handleMiniProgramClosed(appid)
     }
 
     func defaultMenuItemClicked(_ appid: String, identifier: String) {

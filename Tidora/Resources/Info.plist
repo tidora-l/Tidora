@@ -3,52 +3,11 @@
 <plist version="1.0">
 <dict>
 	<key>APIBaseURL</key>
-	<string>https://tapp.tidoralive.com</string>
-	<key>AdjustAppToken</key>
-	<string></string>
-	<key>BuglyAppId</key>
-	<string></string>
+	<string>https://tidoraserver.vercel.app</string>
 	<key>CFBundleLocalizations</key>
 	<array>
 		<string>en</string>
 	</array>
-	<key>NativePlugins</key>
-	<dict>
-		<key>AppLogo</key>
-		<string></string>
-		<key>AppName</key>
-		<string></string>
-		<key>AppletBucket</key>
-		<string>https://img.nbcustomchat.com/</string>
-		<key>AppletBucketPic</key>
-		<string>https://pic.nbcustomchat.com/</string>
-		<key>AppletIndexPath</key>
-		<string>/stat/index</string>
-		<key>AppletMainHost</key>
-		<string>https://service.nbcustomchat.com</string>
-		<key>AppletSignKey</key>
-		<string>907fc66d911eadd8</string>
-		<key>CustomInfoKey</key>
-		<string>3ZUujRmP47WdCfbLw4WBdkZcfQ5p34K0</string>
-		<key>EnableAdjust</key>
-		<false/>
-		<key>EnableBugly</key>
-		<false/>
-		<key>EnablePluginTestTrigger</key>
-		<true/>
-		<key>MqttHost</key>
-		<string></string>
-		<key>MqttPort</key>
-		<string></string>
-		<key>PluginBundleID</key>
-		<string></string>
-		<key>PluginTestDeviceID</key>
-		<string></string>
-		<key>RoutingAESKey</key>
-		<string>OSxE3Rr7+zAoWHlg3vJmJBrQOhloBY7BraMZCOhxew8=</string>
-		<key>RoutingEndpoint</key>
-		<string>https://api.tidoralive.com/v1/go/info</string>
-	</dict>
 	<key>PrivacyPolicyURL</key>
 	<string>https://sites.google.com/view/tidora-privacy-policy/Tidora-Privacy-Policy</string>
 	<key>SupportURL</key>

@@ -55,7 +55,6 @@
         "OpenGLES",
         "AssetsLibrary",
         "CoreLocation",
-        "AddressBook",
         "CoreMedia",
         "MetalKit",
         "Metal",

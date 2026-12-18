@@ -164,13 +164,9 @@
 			inputFileListPaths = (
 				"${PODS_ROOT}/Target Support Files/Pods-Tidora/Pods-Tidora-frameworks-${CONFIGURATION}-input-files.xcfilelist",
 			);
-			inputPaths = (
-			);
 			name = "[CP] Embed Pods Frameworks";
 			outputFileListPaths = (
 				"${PODS_ROOT}/Target Support Files/Pods-Tidora/Pods-Tidora-frameworks-${CONFIGURATION}-output-files.xcfilelist",
-			);
-			outputPaths = (
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 			shellPath = /bin/sh;
@@ -185,13 +181,9 @@
 			inputFileListPaths = (
 				"${PODS_ROOT}/Target Support Files/Pods-Tidora/Pods-Tidora-resources-${CONFIGURATION}-input-files.xcfilelist",
 			);
-			inputPaths = (
-			);
 			name = "[CP] Copy Pods Resources";
 			outputFileListPaths = (
 				"${PODS_ROOT}/Target Support Files/Pods-Tidora/Pods-Tidora-resources-${CONFIGURATION}-output-files.xcfilelist",
-			);
-			outputPaths = (
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 			shellPath = /bin/sh;
@@ -372,9 +364,9 @@
 				CLANG_USE_OPTIMIZATION_PROFILE = NO;
 				CODE_SIGN_ENTITLEMENTS = Tidora/Tidora.entitlements;
 				CODE_SIGN_IDENTITY = "Apple Development";
-				CODE_SIGN_STYLE = Manual;
+				CODE_SIGN_STYLE = Automatic;
 				CURRENT_PROJECT_VERSION = 1;
-				DEVELOPMENT_TEAM = "";
+				DEVELOPMENT_TEAM = 3H69R3G362;
 				ENABLE_PREVIEWS = YES;
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_FILE = Tidora/Resources/Info.plist;
@@ -383,9 +375,8 @@
 				INFOPLIST_KEY_NSCameraUsageDescription = "Tidora uses the camera to photograph your catch, join Dockside video calls, and, on supported devices, estimate species and length with on-device Vision and AR depth.";
 				INFOPLIST_KEY_NSLocationWhenInUseUsageDescription = "Tidora uses your location only when you choose a map spot or explicitly tap Use Current Location for weather. Trip weather uses the fishing location confirmed before the trip.";
 				INFOPLIST_KEY_NSMicrophoneUsageDescription = "Tidora uses the microphone for Dockside voice and video calls with friends.";
-				INFOPLIST_KEY_NSPhotoLibraryAddUsageDescription = "Tidora can save catch photos and mini-program snapshots to your photo library when you allow it.";
+				INFOPLIST_KEY_NSPhotoLibraryAddUsageDescription = "Tidora can save catch photos to your photo library when you allow it.";
 				INFOPLIST_KEY_NSPhotoLibraryUsageDescription = "Tidora uses your photo library so you can attach catch photos to the trip log.";
-				INFOPLIST_KEY_NSUserTrackingUsageDescription = "Tidora uses tracking permission to measure campaign performance and improve attribution for Dockside mini programs.";
 				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
 				INFOPLIST_KEY_UIApplicationSupportsIndirectInputEvents = YES;
 				INFOPLIST_KEY_UILaunchStoryboardName = LaunchScreen;
@@ -398,7 +389,7 @@
 					"@executable_path/Frameworks",
 				);
 				MARKETING_VERSION = 1.0.0;
-				PRODUCT_BUNDLE_IDENTIFIER = com.tidora.myapp;
+				PRODUCT_BUNDLE_IDENTIFIER = com.cmchat.CMChatDemo;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				PROVISIONING_PROFILE_SPECIFIER = "";
 				STRING_CATALOG_GENERATE_SYMBOLS = YES;
@@ -426,10 +417,10 @@
 				CLANG_OPTIMIZATION_PROFILE_FILE = "$(SRCROOT)/OptimizationProfiles/$(PROJECT_NAME).profdata";
 				CLANG_USE_OPTIMIZATION_PROFILE = NO;
 				CODE_SIGN_ENTITLEMENTS = Tidora/Tidora.entitlements;
-				CODE_SIGN_IDENTITY = "Apple Distribution";
-				CODE_SIGN_STYLE = Manual;
+				CODE_SIGN_IDENTITY = "Apple Development";
+				CODE_SIGN_STYLE = Automatic;
 				CURRENT_PROJECT_VERSION = 1;
-				DEVELOPMENT_TEAM = "";
+				DEVELOPMENT_TEAM = 3H69R3G362;
 				ENABLE_PREVIEWS = YES;
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_FILE = Tidora/Resources/Info.plist;
@@ -438,9 +429,8 @@
 				INFOPLIST_KEY_NSCameraUsageDescription = "Tidora uses the camera to photograph your catch, join Dockside video calls, and, on supported devices, estimate species and length with on-device Vision and AR depth.";
 				INFOPLIST_KEY_NSLocationWhenInUseUsageDescription = "Tidora uses your location only when you choose a map spot or explicitly tap Use Current Location for weather. Trip weather uses the fishing location confirmed before the trip.";
 				INFOPLIST_KEY_NSMicrophoneUsageDescription = "Tidora uses the microphone for Dockside voice and video calls with friends.";
-				INFOPLIST_KEY_NSPhotoLibraryAddUsageDescription = "Tidora can save catch photos and mini-program snapshots to your photo library when you allow it.";
+				INFOPLIST_KEY_NSPhotoLibraryAddUsageDescription = "Tidora can save catch photos to your photo library when you allow it.";
 				INFOPLIST_KEY_NSPhotoLibraryUsageDescription = "Tidora uses your photo library so you can attach catch photos to the trip log.";
-				INFOPLIST_KEY_NSUserTrackingUsageDescription = "Tidora uses tracking permission to measure campaign performance and improve attribution for Dockside mini programs.";
 				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
 				INFOPLIST_KEY_UIApplicationSupportsIndirectInputEvents = YES;
 				INFOPLIST_KEY_UILaunchStoryboardName = LaunchScreen;
@@ -453,7 +443,7 @@
 					"@executable_path/Frameworks",
 				);
 				MARKETING_VERSION = 1.0.0;
-				PRODUCT_BUNDLE_IDENTIFIER = com.tidora.myapp;
+				PRODUCT_BUNDLE_IDENTIFIER = com.cmchat.CMChatDemo;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				PROVISIONING_PROFILE_SPECIFIER = "";
 				STRING_CATALOG_GENERATE_SYMBOLS = YES;

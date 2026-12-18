@@ -5,18 +5,8 @@ target 'Tidora' do
   pod 'Alamofire', '~> 5.11'
   pod 'Kingfisher', '~> 8.0'
   pod 'KeychainAccess'
-  pod 'Adjust/AdjustWebBridge', '~> 5.7.0'
   pod 'lottie-ios', '~> 4.5'
   pod 'AgoraRtcEngine_Special_iOS', '4.5.3.6'
-
-  # Native plugin ports (moduleSDKs). Uncomment / add when wiring real SDKs:
-  pod 'Bugly'
-  pod 'MQTTClient', '~> 0.15.3'
-  # pod 'CocoaMQTT'
-  # Native SVGA is not required on iOS by the Streamer acceptance scope
-  # (the iOS gift animation flow uses WebView). The Swift bridge keeps a safe no-op fallback.
-  pod 'TensorFlowLiteC', '~> 2.17.0'
-  # Amplify Face Liveness is typically added via SPM (Amplify, AWSCognitoAuthPlugin, FaceLiveness).
 
   # UniMP 5.24 — local package from official zip UniMPSDK_iOS@5.24.zip
   # (gitcode CocoaPods tags currently only publish up to 5.15; do not pin a guessed 5.24 tag)
@@ -25,10 +15,6 @@ target 'Tidora' do
     'XMLHttpRequest',
     'Log',
     'Cache',
-    'OAuth',
-    'Share',
-    'Zip',
-    'Record',
   ]
 end
 

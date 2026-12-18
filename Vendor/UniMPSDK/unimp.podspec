@@ -33,7 +33,7 @@ Pod::Spec.new do |s|
     ss.frameworks = 'UIKit', 'CoreText', 'JavaScriptCore', 'WebKit', 'CoreTelephony',
                     'MediaPlayer', 'QuartzCore', 'CFNetwork', 'Foundation', 'CoreFoundation',
                     'CoreGraphics', 'QuickLook', 'CoreServices', 'CoreMotion', 'AVFoundation',
-                    'AVKit', 'GLKit', 'OpenGLES', 'AssetsLibrary', 'CoreLocation', 'AddressBook',
+                    'AVKit', 'GLKit', 'OpenGLES', 'AssetsLibrary', 'CoreLocation',
                     'CoreMedia', 'MetalKit', 'Metal', 'VideoToolbox', 'AudioToolbox', 'Security'
     ss.libraries = 'c++', 'iconv', 'z', 'bz2'
   end

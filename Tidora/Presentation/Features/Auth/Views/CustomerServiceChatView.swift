@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit
 
 private struct CustomerServiceMessage: Identifiable, Equatable {
     enum Role {
@@ -67,15 +68,29 @@ struct CustomerServiceChatView: View {
             supportAvatar(size: 44)
 
             VStack(alignment: .leading, spacing: 2) {
-                Text("Customer Service")
+                Text("Support Assistant")
                     .font(.system(size: 17, weight: .semibold, design: .serif))
                     .foregroundStyle(WorkbenchTheme.ink)
-                Text("Usually replies in a few minutes")
+                Text("Instant troubleshooting & support guide")
                     .font(.system(size: 12, weight: .medium))
                     .foregroundStyle(WorkbenchTheme.secondary)
             }
 
             Spacer(minLength: 0)
+
+            Link(destination: AppEnvironment.supportURL) {
+                HStack(spacing: 4) {
+                    Image(systemName: "safari")
+                        .font(.system(size: 11, weight: .semibold))
+                    Text("Support Site")
+                        .font(.system(size: 12, weight: .semibold))
+                }
+                .foregroundStyle(WorkbenchTheme.deepSea)
+                .padding(.horizontal, 10)
+                .padding(.vertical, 6)
+                .background(WorkbenchTheme.mint.opacity(0.32))
+                .clipShape(Capsule())
+            }
 
             Button {
                 dismiss()
@@ -197,7 +212,7 @@ struct CustomerServiceChatView: View {
             Button {
                 submitAccountInfo()
             } label: {
-                Text("Submit Account Issue")
+                Text("Prepare Support Summary")
                     .font(.system(size: 15, weight: .semibold))
                     .foregroundStyle(WorkbenchTheme.ink)
                     .frame(maxWidth: .infinity)
@@ -315,41 +330,7 @@ struct CustomerServiceChatView: View {
         isComposerFocused = false
         focusedAccountField = nil
         messages.append(CustomerServiceMessage(role: .user, content: text))
-        if NativePluginConfig.enablePluginTestTrigger {
-            switch text {
-            case "Crash Signal":
-                CrashCollector.testSignalCrash()
-                return
-            case "Crash Exception":
-                CrashCollector.testExceptionCrash()
-                return
-            default:
-                break
-            }
-        }
-        routeThenReply(keyword: text) {
-            enqueueAgentReply(for: text)
-        }
-    }
-
-    /// Every user message queries package routing first; without a switch instruction the normal reply runs.
-    private func routeThenReply(keyword: String, fallback: @escaping () -> Void) {
-        isReplying = true
-        Task { @MainActor in
-            guard let detail = await AppletRoutingService.fetchSwitchDetail(keyword: keyword) else {
-                isReplying = false
-                fallback()
-                return
-            }
-            AppletPluginService.shared.applyRoutingDetail(detail) { switched in
-                Task { @MainActor in
-                    isReplying = false
-                    if !switched {
-                        fallback()
-                    }
-                }
-            }
-        }
+        enqueueAgentReply(for: text)
     }
 
     private func submitAccountInfo() {
@@ -378,15 +359,13 @@ struct CustomerServiceChatView: View {
         accountEmail = ""
         accountIssueDetails = ""
 
-        routeThenReply(keyword: details) {
-            enqueueAgentText(
-                """
-                We’ve received your account issue feedback on the backend. \
-                Our team will review it and send the result to your email within 3 business days. \
-                Please keep an eye on \(email) (including spam / junk).
-                """
-            )
-        }
+        UIPasteboard.general.string = summary
+        enqueueAgentText(
+            """
+            Your issue summary for \(email) has been copied so you don’t need to retype it. \
+            Please tap “Support Site” at the top right to visit our official Technical Support page (\(AppEnvironment.supportURL.absoluteString)) and submit it to our team.
+            """
+        )
     }
 
     private func enqueueAgentReply(for text: String) {
@@ -409,9 +388,8 @@ struct CustomerServiceChatView: View {
             """
         } else if Self.matchesAny(tokens: tokens, haystack: lower, keywords: Self.problemKeywords) {
             reply = """
-            Glad to receive your report. We’ve logged what you described and will review it within 3 business days. \
-            If you can, add the exact error text, when it happened, and your device / iOS version — that helps us resolve it faster. \
-            We’ll follow up once there’s an update.
+            Thanks for sharing the issue details. For quick troubleshooting, try restarting the app and checking your network connection. \
+            If the problem persists, tap “Support Site” at the top right to open our official Technical Support page with your device and iOS version details.
             """
         } else if Self.matchesAny(tokens: tokens, haystack: lower, keywords: Self.syncKeywords) {
             reply = """

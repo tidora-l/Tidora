@@ -1,5 +1,4 @@
 ${PODS_ROOT}/Target Support Files/Pods-Tidora/Pods-Tidora-resources.sh
-${PODS_CONFIGURATION_BUILD_DIR}/TensorFlowLiteC/TensorFlowLiteC.bundle
 ${PODS_ROOT}/../Vendor/UniMPSDK/Core/Resources/uni-jsframework-vue3.js
 ${PODS_ROOT}/../Vendor/UniMPSDK/Core/Resources/uni-jsframework.js
 ${PODS_ROOT}/../Vendor/UniMPSDK/Core/Resources/unincomponents.ttf

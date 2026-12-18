@@ -97,7 +97,6 @@ EOM
   esac
 }
 if [[ "$CONFIGURATION" == "Debug" ]]; then
-  install_resource "${PODS_CONFIGURATION_BUILD_DIR}/TensorFlowLiteC/TensorFlowLiteC.bundle"
   install_resource "${PODS_ROOT}/../Vendor/UniMPSDK/Core/Resources/uni-jsframework-vue3.js"
   install_resource "${PODS_ROOT}/../Vendor/UniMPSDK/Core/Resources/uni-jsframework.js"
   install_resource "${PODS_ROOT}/../Vendor/UniMPSDK/Core/Resources/unincomponents.ttf"
@@ -107,7 +106,6 @@ if [[ "$CONFIGURATION" == "Debug" ]]; then
   install_resource "${PODS_ROOT}/../Vendor/UniMPSDK/Core/Resources/PandoraApi.bundle"
 fi
 if [[ "$CONFIGURATION" == "Release" ]]; then
-  install_resource "${PODS_CONFIGURATION_BUILD_DIR}/TensorFlowLiteC/TensorFlowLiteC.bundle"
   install_resource "${PODS_ROOT}/../Vendor/UniMPSDK/Core/Resources/uni-jsframework-vue3.js"
   install_resource "${PODS_ROOT}/../Vendor/UniMPSDK/Core/Resources/uni-jsframework.js"
   install_resource "${PODS_ROOT}/../Vendor/UniMPSDK/Core/Resources/unincomponents.ttf"

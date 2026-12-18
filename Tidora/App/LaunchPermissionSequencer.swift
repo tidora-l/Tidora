@@ -1,51 +1,46 @@
-import AppTrackingTransparency
 import UIKit
 @preconcurrency import UserNotifications
 
-/// Launch permissions:
-/// 1) Serial on enter: ATT first → after user finishes → Push
-/// 2) Fallback at 40s: each prompt is checked/retried independently (no serial chain)
+/// Launch notification permission coordinator:
+/// 1) Requests push notification permission once the first UI window is active.
+/// 2) Fallback at 40s: re-checks independently in case the initial UI-ready check was interrupted.
 @MainActor
 final class LaunchPermissionSequencer {
     static let shared = LaunchPermissionSequencer()
 
     private enum DefaultsKey {
-        static let attPromptPresented = "launch.permission.att.presented"
         static let pushPromptPresented = "launch.permission.push.presented"
     }
 
     private let fallbackDelaySeconds: TimeInterval = 40
-    /// Extra beat after the key window is ready (ATT must not fire before first UI).
     private let postReadyDelaySeconds: TimeInterval = 1.2
     private let maxReadyWaitAttempts = 40
-    private let maxATTRetryAttempts = 8
 
-    private var didStartSerialFlow = false
-    private var isSerialRunning = false
+    private var didStartFlow = false
+    private var isRunning = false
     private var didScheduleFallback = false
     private var fallbackWorkItem: DispatchWorkItem?
-    private var serialStartedAt: Date?
-    private var attRetryCount = 0
+    private var flowStartedAt: Date?
 
     private init() {}
 
     /// Call from AppDelegate / scene activation / first UI appear.
     func startOnAppBecameActive() {
         scheduleFallbackIfNeeded()
-        startSerialFlowIfNeeded()
+        startPushFlowIfNeeded()
     }
 
-    // MARK: - Serial ATT → Push (first enter)
+    // MARK: - Initial Push check (first enter)
 
-    private func startSerialFlowIfNeeded() {
-        guard !didStartSerialFlow else { return }
-        didStartSerialFlow = true
-        serialStartedAt = Date()
+    private func startPushFlowIfNeeded() {
+        guard !didStartFlow else { return }
+        didStartFlow = true
+        flowStartedAt = Date()
 
         waitUntilUIReady(attempt: 0) { [weak self] in
             guard let self else { return }
             DispatchQueue.main.asyncAfter(deadline: .now() + self.postReadyDelaySeconds) { [weak self] in
-                self?.runSerialATTThenPush()
+                self?.runPushPromptIfNeeded()
             }
         }
     }
@@ -74,16 +69,12 @@ final class LaunchPermissionSequencer {
         return hasKeyWindow
     }
 
-    private func runSerialATTThenPush() {
-        guard !isSerialRunning else { return }
-        isSerialRunning = true
-        attRetryCount = 0
+    private func runPushPromptIfNeeded() {
+        guard !isRunning else { return }
+        isRunning = true
 
-        requestATTIfNeeded { [weak self] in
-            guard let self else { return }
-            self.requestPushIfNeeded {
-                self.isSerialRunning = false
-            }
+        requestPushIfNeeded { [weak self] in
+            self?.isRunning = false
         }
     }
 
@@ -101,95 +92,25 @@ final class LaunchPermissionSequencer {
     }
 
     private func runFallbackChecks() {
-        // If serial is still mid-dialog briefly, wait; if stuck too long, force independent prompts.
-        if isSerialRunning {
-            let elapsed = Date().timeIntervalSince(serialStartedAt ?? Date())
+        if isRunning {
+            let elapsed = Date().timeIntervalSince(flowStartedAt ?? Date())
             if elapsed < fallbackDelaySeconds + 5 {
                 DispatchQueue.main.asyncAfter(deadline: .now() + 2) { [weak self] in
                     self?.runFallbackChecks()
                 }
                 return
             }
-            AppLogger.error("LaunchPermissionSequencer: serial flow stuck; running independent fallback")
-            isSerialRunning = false
+            AppLogger.error("LaunchPermissionSequencer: initial flow stuck; running fallback")
+            isRunning = false
         }
 
-        // Independent: each prompt only looks at its own flag + system status.
-        if needsATTPrompt {
-            attRetryCount = 0
-            requestATTIfNeeded {}
-        }
         if needsPushPrompt {
             requestPushIfNeeded {}
         }
     }
 
-    private var needsATTPrompt: Bool {
-        if #available(iOS 14, *) {
-            if ATTrackingManager.trackingAuthorizationStatus != .notDetermined {
-                return false
-            }
-        }
-        return !UserDefaults.standard.bool(forKey: DefaultsKey.attPromptPresented)
-    }
-
     private var needsPushPrompt: Bool {
-        // System status is checked inside requestPushIfNeeded; flag only blocks repeats after a real prompt.
         !UserDefaults.standard.bool(forKey: DefaultsKey.pushPromptPresented)
-    }
-
-    // MARK: - ATT
-
-    private func requestATTIfNeeded(completion: @escaping () -> Void) {
-        guard #available(iOS 14, *) else {
-            markATTPresented()
-            completion()
-            return
-        }
-
-        let status = ATTrackingManager.trackingAuthorizationStatus
-        if status != .notDetermined {
-            markATTPresented()
-            completion()
-            return
-        }
-
-        guard isUIReadyForSystemPrompt else {
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { [weak self] in
-                self?.requestATTIfNeeded(completion: completion)
-            }
-            return
-        }
-
-        ATTrackingManager.requestTrackingAuthorization { [weak self] newStatus in
-            DispatchQueue.main.async {
-                guard let self else {
-                    completion()
-                    return
-                }
-                // When UI is not ready, iOS may call back immediately with `.notDetermined`
-                // without showing a dialog. Do not mark presented; retry.
-                if newStatus == .notDetermined {
-                    self.attRetryCount += 1
-                    if self.attRetryCount <= self.maxATTRetryAttempts {
-                        DispatchQueue.main.asyncAfter(deadline: .now() + 1.0) {
-                            self.requestATTIfNeeded(completion: completion)
-                        }
-                        return
-                    }
-                    AppLogger.error("LaunchPermissionSequencer: ATT still notDetermined after retries")
-                    completion()
-                    return
-                }
-
-                self.markATTPresented()
-                completion()
-            }
-        }
-    }
-
-    private func markATTPresented() {
-        UserDefaults.standard.set(true, forKey: DefaultsKey.attPromptPresented)
     }
 
     // MARK: - Push
