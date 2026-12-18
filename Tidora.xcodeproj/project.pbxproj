@@ -377,6 +377,7 @@
 				INFOPLIST_KEY_NSMicrophoneUsageDescription = "Tidora uses the microphone for Dockside voice and video calls with friends.";
 				INFOPLIST_KEY_NSPhotoLibraryAddUsageDescription = "Tidora can save catch photos to your photo library when you allow it.";
 				INFOPLIST_KEY_NSPhotoLibraryUsageDescription = "Tidora uses your photo library so you can attach catch photos to the trip log.";
+				INFOPLIST_KEY_NSUserTrackingUsageDescription = "Tidora uses tracking permission to measure campaign performance and improve attribution for Dockside mini programs.";
 				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
 				INFOPLIST_KEY_UIApplicationSupportsIndirectInputEvents = YES;
 				INFOPLIST_KEY_UILaunchStoryboardName = LaunchScreen;
@@ -431,6 +432,7 @@
 				INFOPLIST_KEY_NSMicrophoneUsageDescription = "Tidora uses the microphone for Dockside voice and video calls with friends.";
 				INFOPLIST_KEY_NSPhotoLibraryAddUsageDescription = "Tidora can save catch photos to your photo library when you allow it.";
 				INFOPLIST_KEY_NSPhotoLibraryUsageDescription = "Tidora uses your photo library so you can attach catch photos to the trip log.";
+				INFOPLIST_KEY_NSUserTrackingUsageDescription = "Tidora uses tracking permission to measure campaign performance and improve attribution for Dockside mini programs.";
 				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
 				INFOPLIST_KEY_UIApplicationSupportsIndirectInputEvents = YES;
 				INFOPLIST_KEY_UILaunchStoryboardName = LaunchScreen;

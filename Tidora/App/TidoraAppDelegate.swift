@@ -28,7 +28,7 @@ final class TidoraAppDelegate: NSObject, UIApplicationDelegate, UNUserNotificati
     @objc private func handleDidBecomeActive() {
         syncKeyWindowIfNeeded()
         UniMiniAppManager.shared.applicationDidBecomeActive(UIApplication.shared)
-        // Request push notification authorization once UI becomes active.
+        // ATT -> Push serial on first activation; 40s independent fallback is scheduled inside.
         LaunchPermissionSequencer.shared.startOnAppBecameActive()
     }
 
