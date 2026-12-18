@@ -3,7 +3,7 @@
 <plist version="1.0">
 <dict>
 	<key>APIBaseURL</key>
-	<string>https://tidoraserver.vercel.app</string>
+	<string>https://tapp.tidoralive.com</string>
 	<key>CFBundleLocalizations</key>
 	<array>
 		<string>en</string>
